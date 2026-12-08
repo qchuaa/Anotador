@@ -102,3 +102,7 @@ Pruebas: `node scripts/test-notion-delete.cjs` verifica papelera, fallos de red/
 La autocorrección también reconoce errores de teclado cercanos en palabras frecuentes (por ejemplo, decoa → decía, buno → bueno y gue → fue). Conserva las palabras válidas y las excepciones personales; las correcciones se pueden revertir desde su marca. Prueba: `node scripts/test-typo-correction.cjs`.
 
 El corrector busca ahora en todo el diccionario español, incluidas formas flexionadas: letras faltantes, sobrantes, cambiadas e inversiones adyacentes. Combina cercanía del teclado y frecuencia de uso para elegir entre candidatos, conserva las palabras válidas y las excepciones personales, y evita decidir si las alternativas quedan muy parejas. Se corrigen al terminar la palabra; no realiza interpretación semántica de la frase. Usa localmente la lista española de FrequencyWords/OpenSubtitles2018 (50.000 entradas, CC BY-SA 4.0; fuente y atribución en `src/assets/es-frequency-LICENSE.txt`). Prueba ampliada: `node scripts/test-spelling-typos.cjs`.
+
+### Capturas junto al cursor
+
+Al pegar una captura con Ctrl+V se ubica debajo de la línea del cursor, también en páginas largas, y conserva su proporción. La imagen permanece detrás del texto. El control **Mover captura** y la esquina **↘** están por encima del texto para permitir seleccionarla, moverla y redimensionarla aunque haya párrafos superpuestos. Los controles no se guardan como contenido ni aparecen en PDF/Word. Prueba: `node scripts/test-screenshot-position.cjs`.

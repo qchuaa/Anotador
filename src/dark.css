@@ -158,3 +158,11 @@ nav { max-height: calc(100vh - 420px); }
 .notion-import table { max-width: 100%; }
 #modal { max-height: 85vh; overflow-y: auto; }
 @media(max-width:1050px){.header-sync #notion-status {display:none;}}
+
+/* Capture controls sit above text while the bitmap remains behind it. */
+.shot-tools { position: absolute; z-index: 3; pointer-events: none; border: 2px solid transparent; }
+.shot-tools.selected { border-color: #a3b79d; }
+.shot-tools button { pointer-events: auto; position: absolute; padding: 3px 7px; font-size: 11px; line-height: 20px; background: #30372f; color: #eee; border-color: #8b9b85; touch-action: none; }
+.shot-move { top: 0; right: 0; cursor: grab; }
+.shot-move:active { cursor: grabbing; }
+.shot-tools .shot-resize { bottom: 0; right: 0; cursor: nwse-resize; width: 26px; height: 26px; padding: 0; }

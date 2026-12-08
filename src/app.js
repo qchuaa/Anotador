@@ -11,8 +11,8 @@ function home(){document.body.classList.remove('lesson-open');book=lesson=null;n
 function newBook(){modal('Nuevo cuaderno','<label>Materia</label><input id="name" placeholder="Ej. Cálculo" required maxlength="80"><label>Día de cursada</label><select id="day">'+days.map((d,i)=>`<option value="${i}" ${i===1?'selected':''}>${d}</option>`).join('')+'</select>',()=>{if(!$('#name').value.trim())return toast('Escribí el nombre de la materia');books.push({id:crypto.randomUUID(),name:$('#name').value.trim(),day:Number($('#day').value),classes:[]});save();home()})}
 function openBook(b){document.body.classList.remove('lesson-open');numberClasses(b);book=b;lesson=null;nav();$('#crumb').textContent='Cuadernos / '+b.name;$('#content').innerHTML=`<span style="font-size:40px">▤</span><h1>${esc(b.name)}</h1><p class="subtitle">Todos los ${days[b.day].toLowerCase()} · ${b.classes.length} clases</p><div class="row"><h2>Clases</h2><div>${downloadControl('book')} <button id="delete-book">Borrar cuaderno</button> <button id="edit">Editar materia</button> <button class="primary" id="newclass">＋ Nueva clase</button></div></div>${b.classes.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(c=>`<div class="class-row"><button class="open-class" data-id="${c.id}">▱ &nbsp; ${esc(classLabel(c))}</button><small>${date(c.date)}</small><button class="delete-class" data-id="${c.id}" aria-label="Borrar ${esc(classLabel(c))}">Borrar</button></div>`).join('')||'<p class="subtitle">Tu próxima clase empieza con una hoja en blanco.</p>'}`;$('#newclass').onclick=()=>{const d=new Date();d.setDate(d.getDate()+((b.day-d.getDay()+7)%7));if(b.classes.length){const last=b.classes.reduce((a,c)=>a.date>c.date?a:c);const next=new Date(last.date+'T12:00:00');next.setDate(next.getDate()+7);if(next>d)d.setTime(next.getTime())}modal('Nueva clase',`<label>Fecha</label><input type="date" id="date" value="${iso(d)}"><label>Título</label><input id="name" value="Clase ${nextClassNumber(b)}">`,()=>{if(!$('#date').value)return toast('Elegí una fecha');const c={id:crypto.randomUUID(),number:nextClassNumber(b),date:$('#date').value,title:$('#name').value||'Clase',html:'',images:[],files:[]};b.classes.push(c);save();openLesson(c)})};$('#edit').onclick=()=>modal('Editar materia',`<label>Nombre</label><input id="name" value="${esc(b.name)}"><label>Día</label><select id="day">${days.map((d,i)=>`<option value="${i}" ${i===b.day?'selected':''}>${d}</option>`).join('')}</select>`,()=>{b.name=$('#name').value.trim()||b.name;b.day=Number($('#day').value);save();openBook(b)});bindDownload('book',b,null);$('#delete-book').onclick=()=>deleteBook(b);document.querySelectorAll('.delete-class').forEach(x=>x.onclick=()=>deleteLesson(b,b.classes.find(c=>c.id===x.dataset.id)));document.querySelectorAll('.open-class').forEach(x=>x.onclick=()=>openLesson(b.classes.find(c=>c.id===x.dataset.id)))}
 function capture(){if(lesson&&$('.editor')){lesson.html=$('.editor').innerHTML;lesson.layoutWidth=$('.paper').clientWidth;save()}}
-function openLesson(c){document.body.classList.add('lesson-open');clearTimeout(window.correctTimer);lesson=c;selected=null;selection=null;$('#crumb').textContent=book.name+' / '+date(c.date);$('#content').innerHTML=`<div class="lesson-actions"><button id="back">← Clases</button><div class="lesson-action-buttons"><button id="import-word" title="Agregar un Word editable al final de esta clase">↑ Importar Word</button>${downloadControl('lesson')}<button id="delete-lesson">Borrar clase</button></div></div><input class="title-input" value="${esc(c.title)}"><small>Clase ${c.number} · ${days[new Date(c.date+'T12:00:00').getDay()]} ${date(c.date)}</small><div class="attachments"></div><div class="toolbar" role="toolbar" aria-label="Herramientas de edición"><button data-cmd="bold"><b>N</b></button><button data-cmd="italic"><i>I</i></button><button data-cmd="insertUnorderedList">• Lista</button><button data-cmd="insertOrderedList">1. Lista</button><button id="heading">Subtítulo</button><button data-cmd="undo">↶</button><button data-cmd="redo">↷</button><button id="attach">＋ PDF / PPT</button><button id="explain" title="Explicá el texto o la captura seleccionada con Ctrl + E" aria-keyshortcuts="Control+E"><span>✧ Explicar</span><kbd>Ctrl + E</kbd></button><button id="remove">Quitar captura</button></div><div class="paper"><div class="editor" contenteditable="true" spellcheck="true"></div></div><div class="hint">Arrastrá PDF, PowerPoint o Word sobre la hoja para cargarlos. Pegá capturas con Ctrl + V. Arrastralas y ajustá su tamaño desde la esquina inferior derecha. Ctrl + E: explicar texto o captura seleccionada. Backspace: borrar la captura seleccionada.</div>`;$('.editor').innerHTML=c.html;prepareEditor();$('#back').onclick=()=>openBook(book);$('#delete-lesson').onclick=()=>deleteLesson(book,c);$('.title-input').oninput=e=>{c.title=e.target.value;save()};document.querySelectorAll('[data-cmd]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=()=>{if(b.dataset.cmd==='undo'||b.dataset.cmd==='redo'){editorUndo(b.dataset.cmd==='redo');}else{document.execCommand(b.dataset.cmd);}capture()}});$('#heading').onmousedown=e=>e.preventDefault();$('#heading').onclick=()=>{document.execCommand('formatBlock',false,'h2');capture()};$('.editor').oninput=()=>{cleanCorrectionMarks($('.editor'));hideCorrectionPopup();normalizeEditor();capture();clearTimeout(window.correctTimer);window.correctTimer=setTimeout(correct,650)};$('.editor').onkeyup=rememberSelection;$('.editor').onmouseup=rememberSelection;
- $('.editor').onpaste=e=>{const item=[...e.clipboardData.items].find(i=>i.type.startsWith('image/'));if(item){e.preventDefault();const r=new FileReader();r.onload=()=>{c.images.push({id:crypto.randomUUID(),src:r.result,x:40,y:80,w:350,h:220});if(lesson===c)renderImages();save()};r.readAsDataURL(item.getAsFile())}else{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));capture()}};
+function openLesson(c){document.body.classList.add('lesson-open');clearTimeout(window.correctTimer);lesson=c;selected=null;selection=null;$('#crumb').textContent=book.name+' / '+date(c.date);$('#content').innerHTML=`<div class="lesson-actions"><button id="back">← Clases</button><div class="lesson-action-buttons"><button id="import-word" title="Agregar un Word editable al final de esta clase">↑ Importar Word</button>${downloadControl('lesson')}<button id="delete-lesson">Borrar clase</button></div></div><input class="title-input" value="${esc(c.title)}"><small>Clase ${c.number} · ${days[new Date(c.date+'T12:00:00').getDay()]} ${date(c.date)}</small><div class="attachments"></div><div class="toolbar" role="toolbar" aria-label="Herramientas de edición"><button data-cmd="bold"><b>N</b></button><button data-cmd="italic"><i>I</i></button><button data-cmd="insertUnorderedList">• Lista</button><button data-cmd="insertOrderedList">1. Lista</button><button id="heading">Subtítulo</button><button data-cmd="undo">↶</button><button data-cmd="redo">↷</button><button id="attach">＋ PDF / PPT</button><button id="explain" title="Explicá el texto o la captura seleccionada con Ctrl + E" aria-keyshortcuts="Control+E"><span>✧ Explicar</span><kbd>Ctrl + E</kbd></button><button id="remove">Quitar captura</button></div><div class="paper"><div class="editor" contenteditable="true" spellcheck="true"></div></div><div class="hint">Arrastrá PDF, PowerPoint o Word sobre la hoja para cargarlos. Pegá capturas con Ctrl + V. Se pegan junto al cursor. Usá «Mover captura» para arrastrarlas y la esquina ↘ para cambiar el tamaño. Ctrl + E: explicar texto o captura seleccionada. Backspace: borrar la captura seleccionada.</div>`;$('.editor').innerHTML=c.html;prepareEditor();$('#back').onclick=()=>openBook(book);$('#delete-lesson').onclick=()=>deleteLesson(book,c);$('.title-input').oninput=e=>{c.title=e.target.value;save()};document.querySelectorAll('[data-cmd]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=()=>{if(b.dataset.cmd==='undo'||b.dataset.cmd==='redo'){editorUndo(b.dataset.cmd==='redo');}else{document.execCommand(b.dataset.cmd);}capture()}});$('#heading').onmousedown=e=>e.preventDefault();$('#heading').onclick=()=>{document.execCommand('formatBlock',false,'h2');capture()};$('.editor').oninput=()=>{cleanCorrectionMarks($('.editor'));hideCorrectionPopup();normalizeEditor();capture();clearTimeout(window.correctTimer);window.correctTimer=setTimeout(correct,650)};$('.editor').onkeyup=rememberSelection;$('.editor').onmouseup=rememberSelection;
+ $('.editor').onpaste=e=>{const item=[...e.clipboardData.items].find(i=>i.type.startsWith('image/'));if(item){e.preventDefault();pasteScreenshot(c,item.getAsFile());}else{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));capture()}};
  $('#attach').onclick=async()=>{try{c.files.push(...await api.attach());files();save()}catch(e){toast(e.message)}};$('#remove').onclick=removeSelectedImage;$('#explain').onmousedown=e=>e.preventDefault();$('#explain').onclick=explain;bindDownload('lesson',book,c);$('#import-word').onclick=()=>importWord(c);files();renderImages()}
 function files(){
  const current=lesson;
@@ -24,12 +24,36 @@ function files(){
  });
 }
 
+function screenshotPosition(){
+ const paper=$('.paper'),editor=$('.editor'),bounds=paper.getBoundingClientRect(),current=getSelection();
+ let rect;
+ if(current.rangeCount&&editor.contains(current.anchorNode)){
+  const range=current.getRangeAt(0).cloneRange();range.collapse(false);rect=range.getClientRects()[0];
+  if(!rect||!rect.height){const node=range.startContainer.nodeType===3?range.startContainer.parentElement:range.startContainer;rect=node===editor?null:node.getBoundingClientRect();}
+ }
+ const padding=parseFloat(getComputedStyle(editor).paddingLeft)||35;
+ return {x:Math.max(0,rect?rect.left-bounds.left-paper.clientLeft:padding),y:Math.max(padding,rect?rect.bottom-bounds.top-paper.clientTop+8:Math.max(padding,($('.toolbar').getBoundingClientRect().bottom+16)-bounds.top))};
+}
+function pasteScreenshot(current,file){
+ const paper=$('.paper'),position=screenshotPosition(),maxWidth=Math.max(100,paper.clientWidth-40);
+ const reader=new FileReader();reader.onerror=()=>toast('No se pudo pegar la captura.');
+ reader.onload=async()=>{
+  const image=new Image();image.src=reader.result;try{await image.decode();}catch{toast('No se pudo leer la captura.');return;}
+  if(!books.some(b=>b.classes.includes(current)))return;
+  const w=Math.min(350,maxWidth),h=Math.max(70,w*image.naturalHeight/image.naturalWidth);
+  const im={id:crypto.randomUUID(),src:reader.result,x:Math.min(position.x,Math.max(0,maxWidth+20-w)),y:position.y,w,h};
+  current.images.push(im);
+  if(lesson===current){selected=im.id;renderImages();}save();
+ };
+ reader.readAsDataURL(file);
+}
+
 function renderImages() {
   const current = lesson, paper = $('.paper');
   if (!current || !paper) return;
   const resizePaper = () => { if (lesson === current) paper.style.minHeight = Math.max(650,...current.images.map(im=>im.y+im.h+40))+'px'; };
   resizePaper();
-  document.querySelectorAll('.shot').forEach(el=>el.remove());
+  document.querySelectorAll('.shot,.shot-tools').forEach(el=>el.remove());
   for (const im of current.images) {
     const el = document.createElement('div');
     el.className = 'shot'+(selected===im.id?' selected':'');
@@ -39,31 +63,47 @@ function renderImages() {
     el.style.cssText = `left:${im.x}px;top:${im.y}px;width:${im.w}px;height:${im.h}px`;
     el.innerHTML = `<img src="${im.src}">`;
     paper.append(el);
+    const tools=document.createElement('div');tools.className='shot-tools'+(selected===im.id?' selected':'');
+    tools.innerHTML='<button type="button" class="shot-move" title="Arrastrar para mover la captura" aria-label="Mover captura">⠿ Mover captura</button><button type="button" class="shot-resize" title="Arrastrar para cambiar el tamaño" aria-label="Cambiar tamaño de captura">↘</button>';
+    const positionTools=()=>{tools.style.cssText=`left:${im.x}px;top:${im.y}px;width:${im.w}px;height:${im.h}px`;};
+    positionTools();paper.append(tools);
+
     const select = () => {
       selected=im.id; selection=null;
       getSelection().removeAllRanges();
       document.querySelectorAll('.shot').forEach(x=>x.classList.toggle('selected',x===el));
+      document.querySelectorAll('.shot-tools').forEach(x=>x.classList.toggle('selected',x===tools));
     };
     el.onfocus = select;
-    el.onpointerdown = e => {
+    const beginMove = e => {
       if(e.button!==0)return;
       select(); el.focus({preventScroll:true});
       const r=el.getBoundingClientRect();
       if(e.clientX>r.right-22 && e.clientY>r.bottom-22)return;
       e.preventDefault();
       const x=e.clientX,y=e.clientY,ox=im.x,oy=im.y;
-      el.setPointerCapture(e.pointerId);
-      el.onpointermove=v=>{
+      const target=e.currentTarget;target.setPointerCapture(e.pointerId);
+      target.onpointermove=v=>{
         im.x=Math.max(0,Math.min(Math.max(0,paper.clientWidth-im.w),ox+v.clientX-x));
         im.y=Math.max(0,oy+v.clientY-y);
-        el.style.left=im.x+'px';el.style.top=im.y+'px';
+        el.style.left=im.x+'px';el.style.top=im.y+'px';positionTools();
         resizePaper();
       };
     };
+    el.onpointerdown=beginMove;
+    const move=tools.querySelector('.shot-move'),resize=tools.querySelector('.shot-resize');
+    move.onpointerdown=beginMove;
+    move.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();select();el.focus({preventScroll:true});}};
+    resize.onpointerdown=e=>{
+      if(e.button!==0)return;e.preventDefault();select();el.focus({preventScroll:true});resize.setPointerCapture(e.pointerId);
+      const x=e.clientX,y=e.clientY,w=im.w,h=im.h;
+      resize.onpointermove=v=>{im.w=Math.max(100,w+v.clientX-x);im.h=Math.max(70,h+v.clientY-y);el.style.width=im.w+'px';el.style.height=im.h+'px';positionTools();resizePaper();};
+    };
+    for(const control of [move,resize])control.onpointerup=control.onpointercancel=()=>{control.onpointermove=null;resizePaper();save();};
     const observer=new ResizeObserver(()=>{
       if(!el.isConnected || lesson!==current){observer.disconnect();return;}
       const w=el.offsetWidth,h=el.offsetHeight;
-      if(w!==im.w || h!==im.h){im.w=w;im.h=h;resizePaper();save();}
+      if(w!==im.w || h!==im.h){im.w=w;im.h=h;positionTools();resizePaper();save();}
     });
     observer.observe(el);
     el.onpointerup=el.onpointercancel=()=>{el.onpointermove=null;resizePaper();save();};
@@ -230,8 +270,9 @@ function chooseDelete(notebook,item){
  if(deletionBusy)return;
  const title=item?'Borrar clase':'Borrar cuaderno';
  const name=item?classLabel(item):notebook.name;
- modal(title,'<p>¿Querés borrar <strong>'+esc(name)+'</strong>'+(item?'':' y sus '+notebook.classes.length+' clases')+'?</p><label for="delete-location">Dónde borrar</label><select id="delete-location"><option value="local">Solo en esta PC</option><option value="both">En esta PC y en Notion</option></select><p id="delete-details"></p><p>Los apuntes borrados de esta PC no se pueden recuperar desde la aplicación.</p>',()=>performDelete(notebook,item,$('#delete-location').value),'Borrar');
- const update=()=>{$('#delete-details').textContent=$('#delete-location').value==='both'?(item?.notionLocalOnly?'Esta copia es solo local y no tiene página en Notion. Elegí Solo en esta PC.':(item?'La página de esta clase':'El cuaderno y todas sus subpáginas')+' se enviará a la papelera de Notion. En las otras PCs las copias ya descargadas se conservan.'):'La copia de Notion se conserva y puede volver a aparecer si pulsás Traer de Notion.';};
+ const localOnly=!!item?.notionLocalOnly;
+ modal(title,'<p>¿Querés borrar <strong>'+esc(name)+'</strong>'+(item?'':' y sus '+notebook.classes.length+' clases')+'?</p><label for="delete-location">Dónde borrar</label><select id="delete-location"><option value="local">Solo en esta PC</option>'+(localOnly?'':'<option value="both">En esta PC y en Notion</option>')+'</select><p id="delete-details"></p><p>Los apuntes borrados de esta PC no se pueden recuperar desde la aplicación.</p>',()=>performDelete(notebook,item,$('#delete-location').value),'Borrar');
+ const update=()=>{$('#delete-details').textContent=localOnly?'Esta copia es solo local y únicamente se puede borrar de esta PC.':$('#delete-location').value==='both'?(item?.notionLocalOnly?'Esta copia es solo local y no tiene página en Notion. Elegí Solo en esta PC.':(item?'La página de esta clase':'El cuaderno y todas sus subpáginas')+' se enviará a la papelera de Notion. En las otras PCs las copias ya descargadas se conservan.'):'La copia de Notion se conserva y puede volver a aparecer si pulsás Traer de Notion.';};
  $('#delete-location').onchange=update;update();$('#modal button[value="cancel"]').focus();
 }
 function deleteBook(notebook){chooseDelete(notebook,null);}
@@ -251,7 +292,7 @@ async function performDelete(notebook,item,location){
 
 function clearImageSelection() {
   selected=null;
-  document.querySelectorAll('.shot').forEach(el=>el.classList.remove('selected'));
+  document.querySelectorAll('.shot,.shot-tools').forEach(el=>el.classList.remove('selected'));
 }
 
 function rememberSelection() {
@@ -333,7 +374,7 @@ function removeSelectedImage() {
 }
 
 document.addEventListener('pointerdown',e=>{
-  if(!e.target.closest('.shot,.toolbar'))clearImageSelection();
+  if(!e.target.closest('.shot,.shot-tools,.toolbar'))clearImageSelection();
 });
 
 document.addEventListener('keydown',e=>{
