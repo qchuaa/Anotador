@@ -59,7 +59,7 @@ async function pull(sync,writeBooks,lessonHash){
  if(!sync.state.config.encryptedToken)throw Error('Primero conectá Notion.');
  if(sync.storageError)throw Error(sync.storageError);
  sync.stop();sync.busy=true;sync.pulling=true;
- try{await sync.retryDeletions();}catch(e){sync.pulling=false;sync.busy=false;sync.state.error='No se pudo traer de Notion: '+e.message;sync.persist();throw e;}
+ try{await sync.retryDeletions();await sync.removeTrashed();}catch(e){sync.pulling=false;sync.busy=false;sync.state.error='No se pudo traer de Notion: '+e.message;sync.persist();throw e;}
  const original=JSON.stringify(sync.readBooks()),books=JSON.parse(original),scope=JSON.parse(JSON.stringify(sync.scope()));
  let completed=false;
  const report={added:0,updated:0,copies:0,unchanged:0,warnings:[]};

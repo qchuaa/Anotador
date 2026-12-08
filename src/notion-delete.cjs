@@ -34,6 +34,7 @@ async function deleteItem(sync,{bookId,classId,location},writeBooks){
   // Forget the links of what no longer exists here, so a later copy never points to a page in the trash.
   const scope=sync.state.config.parentId?sync.scope():null;
   if(scope){if(classId)delete scope.classes[classId];else{for(const c of book.classes)delete scope.classes[c.id];delete scope.books[bookId];}}
+  const tombstones=sync.state.tombstones??={};for(const id of classId?[classId]:[bookId,...book.classes.map(c=>c.id)])tombstones[id]=Date.now();
   if(!classId){for(const pending of Object.keys(sync.state.deletions))if(pending.startsWith(bookId+':'))delete sync.state.deletions[pending];}
   sync.state.error='';sync.persist();completed=true;
   return {books:sync.readBooks()};

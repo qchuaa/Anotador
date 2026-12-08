@@ -1,5 +1,12 @@
 // Arranque: botones del panel lateral, carga de apuntes y estado del panel.
 $('#home').onclick=home;$('#new').onclick=newBook;$('#settings').onclick=()=>modal('IA para tus apuntes','<p>Conectá OpenAI para explicar texto y capturas. La selección se envía al servicio al pulsar Explicar. Requiere Internet y una clave de API con saldo.</p><label>Clave de API</label><input id="key" type="password" placeholder="sk-…"><p class="hint">La clave se guarda cifrada en Windows.</p>',async()=>{if($('#key').value.trim()){await api.key($('#key').value.trim());toast('IA configurada')}});
+// Lo que se borró de Notion (desde otra PC o desde Notion) también desaparece de esta pantalla.
+api.onBooksRemoved(({ids,message})=>{
+ clearTimeout(window.correctTimer);const gone=new Set(ids),openBookGone=book&&gone.has(book.id),openLessonGone=lesson&&gone.has(lesson.id);
+ books=books.filter(b=>!gone.has(b.id));for(const b of books)b.classes=b.classes.filter(c=>!gone.has(c.id));
+ if(openBookGone)home();else if(openLessonGone)openBook(book);else if(book&&!lesson)openBook(book);else if(!book)home();else nav();
+ toast(message);
+});
 api.load().then(data=>{books=data;books.forEach(numberClasses);home()}).catch(e=>toast('No se pudieron cargar tus apuntes. '+e.message));
 $('#today').onclick = () => {
   if (!books.length) {

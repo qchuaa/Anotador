@@ -16,7 +16,7 @@ app.whenReady().then(()=>{
  const readBooks=()=>storage.readNotes(dir);
  const writeBooks=data=>storage.writeNotes(dir,data);
  protocol.handle('anotador-captura',request=>{try{const name=decodeURIComponent(new URL(request.url).pathname.slice(1));return new Response(fs.readFileSync(storage.capturePath(dir,name)),{headers:{'content-type':storage.MIME[path.extname(name)],'cache-control':'max-age=31536000, immutable'}});}catch{return new Response('',{status:404});}});
- notion=new NotionSync({dir,readBooks,encrypt:text=>{if(!safeStorage.isEncryptionAvailable())throw Error('Windows no puede guardar la clave cifrada.');return safeStorage.encryptString(text);},decrypt:buffer=>safeStorage.decryptString(buffer)});
+ notion=new NotionSync({dir,readBooks,writeBooks,onRemoved:(ids,message)=>{if(win&&!win.isDestroyed())win.webContents.send('booksRemoved',{ids,message});},encrypt:text=>{if(!safeStorage.isEncryptionAvailable())throw Error('Windows no puede guardar la clave cifrada.');return safeStorage.encryptString(text);},decrypt:buffer=>safeStorage.decryptString(buffer)});
  for(const [name,handler] of Object.entries({notionStatus:()=>notion.status(),notionConfigure:data=>notion.configure(data),notionAutomatic:value=>notion.setAutomatic(value),notionDisconnect:()=>notion.disconnect(),notionSync:()=>notion.run({force:true}),notionPull:()=>notion.pull(writeBooks),deleteItem:data=>notion.deleteItem(data,writeBooks),notionOpen:target=>{
   const links={tokens:'https://www.notion.so/developers/tokens',guide:'https://developers.notion.com/guides/connections-and-tokens/personal-access-tokens',destination:notion.status().destinationUrl};
   if(!links[target])throw Error('Destino de Notion inválido.');return shell.openExternal(links[target]);
@@ -27,7 +27,7 @@ app.whenReady().then(()=>{
  ipcMain.handle('importDocx',(event)=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return require('./docx-import.cjs').importDocx(win,dir);});
  ipcMain.handle('exportPDF',(event,payload)=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return exportPDF(win,payload&&{...payload,classes:storage.inlineCaptures(dir,payload.classes)});});
  ipcMain.handle('load',()=>readBooks());
- ipcMain.handle('save',(_,data)=>{writeBooks(data);notion.onSaved();});
+ ipcMain.handle('save',(_,data)=>{writeBooks(notion.withoutDeleted(data));notion.onSaved();});
  ipcMain.handle('saveCapture',(event,dataUrl)=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return {file:storage.storeCapture(dir,dataUrl)};});
  ipcMain.handle('attach',async()=>{const r=await dialog.showOpenDialog(win,{properties:['openFile','multiSelections'],filters:[{name:'Material de clase',extensions:['pdf','ppt','pptx']}]});return r.filePaths.map(f=>{const id=crypto.randomUUID()+path.extname(f);fs.copyFileSync(f,path.join(dir,'attachments',id));return {id,name:path.basename(f)}})});
  ipcMain.handle('open',(_,id)=>{if(path.basename(id)!==id)throw Error('Archivo inválido');return shell.openPath(path.join(dir,'attachments',id))});

@@ -37,65 +37,65 @@ class FakeNotion {
 }
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'notion-trash-')),root=crypto.randomUUID(),remote=new FakeNotion(root);
- let books=[{id:'book',name:'Medio ambiente',day:1,classes:[{id:'c1',title:'Clase 1',number:1,date:'2026-12-01',html:'<p>Uno</p>',images:[],files:[]}]}];
- const sync=new NotionSync({dir,readBooks:()=>structuredClone(books),encrypt:s=>Buffer.from(s),decrypt:b=>b.toString(),fetchImpl:remote.fetch.bind(remote),requestGap:0,wait:async()=>{}});
+ const lesson=(id,n)=>({id,title:'Clase '+n,number:n,date:'2026-12-0'+n,html:'<p>'+n+'</p>',images:[],files:[]});
+ let books=[{id:'book',name:'Medio ambiente',day:1,classes:[lesson('c1',1),lesson('c2',2)]},{id:'other',name:'Historia',day:2,classes:[lesson('h1',3)]}];
+ const removedEvents=[],write=data=>{books=structuredClone(data);};
+ const make=(writeBooks=write)=>new NotionSync({dir,readBooks:()=>structuredClone(books),writeBooks,onRemoved:(ids,message)=>removedEvents.push({ids,message}),encrypt:s=>Buffer.from(s),decrypt:b=>b.toString(),fetchImpl:remote.fetch.bind(remote),requestGap:0,wait:async()=>{}});
+ const sync=make();
  sync.state={config:{parentId:root,encryptedToken:Buffer.from('token').toString('base64'),automatic:false,maxFileSize:5e6},scopes:{}};
- const write=data=>{books=data;};
- const notebookId=()=>sync.scope().books.book.id,classId=()=>sync.scope().classes.c1.id;
+ const page=(records,id)=>sync.scope()[records][id]?.id;
  let state=await sync.run();assert.equal(state.error,'');assert.equal(state.pending,0);
- const firstNotebook=notebookId();
+ const ids={book:page('books','book'),c1:page('classes','c1'),c2:page('classes','c2'),other:page('books','other'),h1:page('classes','h1')};
 
- // 1. The notebook went to Notion's trash (from another PC or from Notion) but is still here:
- //    the automatic sync restores it instead of failing on every edit.
- remote.nodes.get(firstNotebook).in_trash=true;books[0].classes[0].html='<p>Uno editado</p>';
+ // 1. A class sent to Notion's trash (from another PC with «En esta PC y en Notion», or from Notion)
+ //    disappears from this PC on the next automatic sync, instead of blocking it.
+ remote.nodes.get(ids.c2).in_trash=true;
  state=await sync.run();assert.equal(state.error,'');assert.equal(state.pending,0);
- assert.equal(remote.trashed(firstNotebook),false);assert.equal(notebookId(),firstNotebook);
- assert.ok(state.warnings.some(w=>w.includes('«Medio ambiente»')&&w.includes('restauró')));
+ assert.deepEqual(books[0].classes.map(c=>c.id),['c1']);assert.equal(remote.trashed(ids.c2),true,'never restored');
+ assert.deepEqual(removedEvents.pop().ids,['c2']);assert.ok(state.warnings.some(w=>w.includes('«Clase 2»')&&w.includes('se quitó de esta PC')));
 
- // 2. «Sincronizar ahora» used to stop with «Un cuaderno está en la papelera de Notion. Restauralo para sincronizar.»
- remote.nodes.get(firstNotebook).in_trash=true;
- state=await sync.run({force:true});assert.equal(state.error,'');assert.equal(remote.trashed(firstNotebook),false);
+ // 2. The notebook went to the trash: «Sincronizar ahora» used to stop with
+ //    «Un cuaderno está en la papelera de Notion. Restauralo para sincronizar.»
+ remote.nodes.get(ids.book).in_trash=true;
+ state=await sync.run({force:true});assert.equal(state.error,'');assert.deepEqual(books.map(b=>b.id),['other']);
+ assert.equal(remote.trashed(ids.book),true);assert.deepEqual(removedEvents.pop().ids.sort(),['book','c1']);
+ // An older copy on its way from the window cannot bring it back.
+ const stale=[{id:'book',name:'Medio ambiente',classes:[lesson('c1',1)]},{...books[0],classes:[...books[0].classes,lesson('c2',2)]}];
+ assert.deepEqual(sync.withoutDeleted(stale).map(b=>[b.id,b.classes.map(c=>c.id)]),[['other',['h1']]]);
+ assert.equal(remote.pages(root).filter(p=>!remote.trashed(p.id)).length,1);
 
- // 3. Only the class page is in the trash.
- remote.nodes.get(classId()).in_trash=true;
- state=await sync.run({force:true});assert.equal(state.error,'');assert.equal(remote.trashed(classId()),false);
- remote.nodes.get(classId()).in_trash=true;books[0].classes[0].html='<p>Uno otra vez</p>';
- state=await sync.run();assert.equal(state.error,'');assert.equal(remote.trashed(classId()),false);assert.equal(state.pending,0);
+ // 3. Deleted for good in Notion (not through the trash): the copy here is sent again.
+ remote.purge(ids.other);books[0].classes[0].html='<p>Después del borrado definitivo</p>';
+ state=await sync.run();assert.equal(state.error,'');assert.equal(state.pending,0);assert.equal(books.length,1);
+ assert.notEqual(page('books','other'),ids.other);assert.equal(remote.pages(page('books','other')).length,1);
 
- // 4. Deleted for good in Notion: the notebook and its classes are created again.
- remote.purge(firstNotebook);books[0].classes[0].html='<p>Después del borrado definitivo</p>';
- state=await sync.run();assert.equal(state.error,'');assert.equal(state.pending,0);
- assert.notEqual(notebookId(),firstNotebook);assert.equal(remote.pages(root).length,1);
- assert.equal(remote.pages(notebookId()).length,1);assert.equal(remote.pages(notebookId())[0].id,classId());
- assert.ok(state.warnings.some(w=>w.includes('se volvió a crear')));
-
- // 5. A deletion «En esta PC y en Notion» that failed half way (no connection) no longer blocks the sync:
- //    the page goes to the trash on the next sync and the copy that is still here is not uploaded again.
- books[0].classes.push({id:'c2',title:'Clase 2',number:2,date:'2026-12-08',html:'<p>Dos</p>',images:[],files:[]});
- state=await sync.run();assert.equal(state.error,'');const second=sync.scope().classes.c2.id;
+ // 4. A deletion «En esta PC y en Notion» that failed half way (no connection) no longer blocks the sync:
+ //    it finishes on the next sync, in Notion and in this PC.
+ books[0].classes.push(lesson('h2',4));state=await sync.run();const h2=page('classes','h2');
  const realFetch=sync.fetch;sync.fetch=async()=>{throw Error('offline');};
- await assert.rejects(sync.deleteItem({bookId:'book',classId:'c2',location:'both'},write),/Sin conexión/);
+ await assert.rejects(sync.deleteItem({bookId:'other',classId:'h2',location:'both'},write),/Sin conexión/);
  sync.fetch=realFetch;assert.equal(books[0].classes.length,2);
+ state=sync.status();assert.equal(state.pending,0);assert.ok(state.warnings.some(w=>w.includes('a medio borrar')));
  books[0].classes[0].html='<p>Edición mientras quedó pendiente el borrado</p>';
  state=await sync.run({force:true});assert.equal(state.error,'');assert.equal(state.pending,0);
- assert.equal(remote.trashed(second),true,'the half-deleted class goes to the trash, it is not restored');
- assert.ok(state.warnings.some(w=>w.includes('«Clase 2»')&&w.includes('Volvé a borrarlo')));
- await sync.deleteItem({bookId:'book',classId:'c2',location:'both'},write);
- assert.equal(books[0].classes.length,1);assert.equal(sync.deletingKeys().size,0);assert.equal(sync.scope().classes.c2,undefined);
- state=await sync.run({force:true});assert.equal(state.error,'');assert.equal(remote.trashed(second),true);
+ assert.equal(remote.trashed(h2),true);assert.deepEqual(books[0].classes.map(c=>c.id),['h1']);assert.deepEqual(sync.state.deletions,{});
 
- // 6. A half-finished deletion whose copy was later removed «Solo en esta PC» is cleaned up, and pull works.
- books[0].classes.push({id:'c3',title:'Clase 3',number:3,date:'2026-12-15',html:'<p>Tres</p>',images:[],files:[]});
- state=await sync.run();const third=sync.scope().classes.c3.id;
- sync.state.deletions={'book:c3':{pageId:third,parentId:root}};books[0].classes=books[0].classes.filter(c=>c.id!=='c3');sync.persist();
- await sync.pull(write);assert.equal(remote.trashed(third),true);assert.deepEqual(sync.state.deletions,{});
- assert.ok(!books[0].classes.some(c=>c.title==='Clase 3'),'pull never brings back what was deleted');
+ // 5. A pending deletion whose page Notion already removed for good also finishes; pull is not blocked.
+ books[0].classes.push(lesson('h3',5));state=await sync.run();const h3=page('classes','h3');
+ sync.state.deletions={'other:h3':{pageId:h3,parentId:root}};sync.persist();remote.purge(h3);
+ const pulled=await sync.pull(write);assert.deepEqual(sync.state.deletions,{});assert.deepEqual(books[0].classes.map(c=>c.id),['h1']);
+ assert.ok(!pulled.books.some(b=>b.name==='Medio ambiente'),'pull never brings back what is in the trash');
+
+ // 6. Restoring the page in Notion and pulling brings it back as a new copy.
+ remote.nodes.get(ids.book).in_trash=false;await sync.pull(write);
+ assert.ok(books.some(b=>b.name==='Medio ambiente'&&b.classes.length===1));
+ state=await sync.run();assert.equal(state.error,'');assert.equal(books.length,2);
 
  // 7. Deleting a notebook whose page Notion already removed for good works and forgets its links.
- remote.purge(notebookId());
- await sync.deleteItem({bookId:'book',location:'both'},write);
- assert.equal(books.length,0);assert.deepEqual(sync.scope().books,{});assert.equal(sync.scope().classes.c1,undefined);
+ remote.purge(page('books','other'));
+ await sync.deleteItem({bookId:'other',location:'both'},write);
+ assert.equal(books.length,1);assert.equal(sync.scope().books.other,undefined);assert.equal(sync.scope().classes.h1,undefined);
  state=await sync.run({force:true});assert.equal(state.error,'');
 
- sync.stop();console.log('PASS: trashed or deleted notebooks/classes are restored or recreated, half-finished deletions never block sync or pull, and deletions forget their links.');
+ sync.stop();console.log('PASS: notebooks/classes in Notion\'s trash are removed from this PC, stale saves cannot resurrect them, pages deleted for good are recreated, and half-finished deletions finish without blocking sync or pull.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
