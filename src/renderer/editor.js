@@ -8,7 +8,7 @@ async function explain() {
   if(!img && !text)return toast('Seleccioná texto o una captura primero');
   btn.disabled=true;btn.textContent='✧ Preparando explicación…';
   try {
-    const result=await api.explain(img?{image:img.src}:{text});
+    const result=await api.explain(img?(img.file?{capture:img.file}:{image:img.src}):{text});
     if(lesson!==c || $('.editor')!==editor)return;
     const el=document.createElement('div');
     el.className='ai-note';el.textContent=result;

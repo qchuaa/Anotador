@@ -116,3 +116,18 @@ El corrector busca ahora en todo el diccionario español, incluidas formas flexi
 ### Capturas junto al cursor
 
 Al pegar una captura con Ctrl+V se ubica debajo de la línea del cursor, también en páginas largas, y conserva su proporción. La imagen permanece detrás del texto. El control **Mover captura** y la esquina **↘** están por encima del texto para permitir seleccionarla, moverla y redimensionarla aunque haya párrafos superpuestos. Los controles no se guardan como contenido ni aparecen en PDF/Word. Prueba: `node scripts/test-screenshot-position.cjs`.
+
+### Dónde se guardan los apuntes y las copias de respaldo
+
+Todo queda en la carpeta de datos de la app (`%APPDATA%\Anotador` en Windows):
+
+- `notes.json`: cuadernos, clases y la posición de cada captura. Ya no contiene las imágenes, así que se mantiene liviano.
+- `captures/`: una imagen por captura, con nombre según su contenido. Si la misma imagen se pega dos veces, se guarda una sola vez.
+- `attachments/`: los PDF y PowerPoint adjuntos.
+- `notes.json.bak`: la versión anterior al último guardado.
+- `backups/notes-AAAA-MM-DD.json`: una copia por día de uso, de los últimos 14 días.
+- `backups/antes-de-mover-capturas-AAAA-MM-DD.json`: el `notes.json` original, con las capturas adentro, guardado una sola vez al actualizar desde una versión anterior. No se borra automáticamente.
+
+Al abrir una versión con este cambio, las capturas guardadas dentro de `notes.json` se pasan solas a `captures/`; las clases ya sincronizadas con Notion no se vuelven a subir por eso. Si `notes.json` no se puede leer, la app lo conserva como `notes.json.dañado-…` y recupera la copia buena más reciente (`.bak` o `backups/`). Una captura se borra de `captures/` recién cuando ya no aparece en `notes.json` ni en ninguna copia de respaldo y pasaron al menos dos días. Prueba: `node scripts/test-storage.cjs`.
+
+Para restaurar una copia a mano: cerrá Anotador, reemplazá `notes.json` por la copia elegida y volvé a abrir la app. Las imágenes de documentos de Word o de Notion importados siguen dentro del texto de la clase.

@@ -15,14 +15,17 @@ function pasteScreenshot(current,file){
  reader.onload=async()=>{
   const image=new Image();image.src=reader.result;try{await image.decode();}catch{toast('No se pudo leer la captura.');return;}
   if(!books.some(b=>b.classes.includes(current)))return;
+  let file;try{({file}=await api.saveCapture(reader.result));}catch(e){toast('No se pudo guardar la captura.');return;}
+  if(!books.some(b=>b.classes.includes(current)))return;
   const w=Math.min(350,maxWidth),h=Math.max(70,w*image.naturalHeight/image.naturalWidth);
-  const im={id:crypto.randomUUID(),src:reader.result,x:Math.min(position.x,Math.max(0,maxWidth+20-w)),y:position.y,w,h};
+  const im={id:crypto.randomUUID(),file,x:Math.min(position.x,Math.max(0,maxWidth+20-w)),y:position.y,w,h};
   current.images.push(im);
   if(lesson===current){selected=im.id;renderImages();}save();
  };
  reader.readAsDataURL(file);
 }
 
+const captureURL=im=>im.file?'anotador-captura://img/'+encodeURIComponent(im.file):(im.src||'');
 function renderImages() {
   const current = lesson, paper = $('.paper');
   if (!current || !paper) return;
@@ -36,7 +39,7 @@ function renderImages() {
     el.setAttribute('role','img');
     el.setAttribute('aria-label','Captura. Arrastrá para mover. Ctrl + E para explicar. Backspace para borrar.');
     el.style.cssText = `left:${im.x}px;top:${im.y}px;width:${im.w}px;height:${im.h}px`;
-    el.innerHTML = `<img src="${im.src}">`;
+    const pic=document.createElement('img');pic.src=captureURL(im);pic.alt='';el.append(pic);
     paper.append(el);
     const tools=document.createElement('div');tools.className='shot-tools'+(selected===im.id?' selected':'');
     tools.innerHTML='<button type="button" class="shot-move" title="Arrastrar para mover la captura" aria-label="Mover captura">⠿ Mover captura</button><button type="button" class="shot-resize" title="Arrastrar para cambiar el tamaño" aria-label="Cambiar tamaño de captura">↘</button>';

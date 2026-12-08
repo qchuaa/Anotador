@@ -8,11 +8,12 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
  const app=await _electron.launch(process.argv[2]?{executablePath:path.resolve(process.argv[2]),args:['--user-data-dir='+profile]}:{args:[path.resolve('.'),'--user-data-dir='+profile]});
  try{
   assert.equal(await app.evaluate(({app})=>app.getPath('userData')),profile);
+  const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  // Reemplaza la IA cuando la app ya registró sus manejadores.
   await app.evaluate(({ipcMain})=>{
    globalThis.testRequests=[];ipcMain.removeHandler('explain');
    ipcMain.handle('explain',async(_,content)=>{globalThis.testRequests.push(content);await new Promise(r=>setTimeout(r,150));return 'Una explicación de prueba clara y breve.';});
   });
-  const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.locator('.card').click();await page.locator('.open-class').click();
   assert.equal(await page.locator('.ai-note').count(),1);
   assert.equal(await page.locator('.ai-note').evaluate(el=>el.style.marginTop),'');
@@ -52,7 +53,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
   // Image remains selected while Ctrl+E requests its explanation, with no coordinate-based margin.
   await page.keyboard.press('Control+e');await page.keyboard.press('Control+e');
   await page.waitForFunction(()=>document.querySelectorAll('.ai-note').length===3);
-  const requests=await app.evaluate(()=>globalThis.testRequests);assert.equal(requests.length,2);assert.equal(requests[1].image,image);
+  const requests=await app.evaluate(()=>globalThis.testRequests);assert.equal(requests.length,2);assert.match(requests[1].capture,/^[a-f0-9]{64}\.png$/);assert.equal('data:image/png;base64,'+fs.readFileSync(path.join(profile,'captures',requests[1].capture)).toString('base64'),image,'la captura se guarda como archivo aparte');
   assert.equal(await page.locator('.ai-note').last().evaluate(el=>el.style.marginTop),'');
   const bounds=await shot.boundingBox();
   const hit=await shot.evaluate(el=>{const r=el.getBoundingClientRect();for(let y=r.top+4;y<r.bottom-24;y+=8)for(let x=r.left+4;x<r.right-4;x+=8)if(document.elementFromPoint(x,y)?.closest('.shot')===el)return {x,y};});
