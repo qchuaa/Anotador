@@ -8,11 +8,12 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
  const app=await _electron.launch(process.argv[2]?{executablePath:path.resolve(process.argv[2]),args:['--user-data-dir='+profile]}:{args:[path.resolve('.'),'--user-data-dir='+profile]});
  try{
   assert.equal(await app.evaluate(({app})=>app.getPath('userData')),profile);
+  const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  // Reemplaza la IA cuando la app ya registró sus manejadores.
   await app.evaluate(({ipcMain})=>{
    globalThis.testRequests=[];ipcMain.removeHandler('explain');
    ipcMain.handle('explain',async(_,content)=>{globalThis.testRequests.push(content);await new Promise(r=>setTimeout(r,150));return 'Una explicación de prueba clara y breve.';});
   });
-  const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.locator('.card').click();await page.locator('.open-class').click();
   assert.equal(await page.locator('.ai-note').count(),1);
   assert.equal(await page.locator('.ai-note').evaluate(el=>el.style.marginTop),'');
