@@ -8,8 +8,9 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
  fs.writeFileSync(path.join(profile,'notes.json'),JSON.stringify([{id:'b',name:'Ubicación',day:1,classes:[{id:'c',number:1,title:'Clase 1',date:'2026-11-16',html:'<p>Antes <b>seleccionado</b> después del texto.</p>'+paragraphs,images:[{id:'img',src:image,x:40,y:90,w:180,h:120}],files:[]}]}]));
  const app=await _electron.launch(process.argv[2]?{executablePath:path.resolve(process.argv[2]),args:['--user-data-dir='+profile]}:{args:[path.resolve('.'),'--user-data-dir='+profile]});
  try{
-  await app.evaluate(({ipcMain})=>{ipcMain.removeHandler('explain');ipcMain.handle('explain',async()=>{await new Promise(r=>setTimeout(r,150));return 'Explicación junto a la selección.';});});
   const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  // Reemplaza la IA cuando la app ya registró sus manejadores; antes chocaba con main.cjs si este tardaba en iniciar.
+  await app.evaluate(({ipcMain})=>{ipcMain.removeHandler('explain');ipcMain.handle('explain',async()=>{await new Promise(r=>setTimeout(r,150));return 'Explicación junto a la selección.';});});
   await page.locator('.card').click();await page.locator('.open-class').click();
   await page.locator('.editor b').evaluate(el=>{el.closest('.editor').focus();const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));});
   await page.locator('#explain').click();
