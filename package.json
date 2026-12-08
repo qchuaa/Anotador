@@ -4,9 +4,10 @@
   "description": "Cuadernos de clase para Windows",
   "main": "src/main.cjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node scripts/run-tests.cjs",
     "start": "electron .",
-    "build": "electron-builder --win portable"
+    "build": "electron-builder --win portable",
+    "test:packaged": "node scripts/run-tests.cjs dist/win-unpacked/Anotador.exe"
   },
   "keywords": [],
   "author": "Anotador",
