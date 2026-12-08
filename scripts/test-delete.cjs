@@ -7,7 +7,7 @@ const path = require('node:path');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'anotador-delete-test-'));
   const lesson = (id, number) => ({id, number, title:'Clase '+number, date:'2026-11-16',html:'<p>Apunte de prueba</p>',images:[],files:[]});
   fs.writeFileSync(path.join(profile,'notes.json'), JSON.stringify([
-    {id:'a',name:'Materia A',day:1,classes:[lesson('a1',1),lesson('a2',2)]},
+    {id:'a',name:'Materia A',day:1,classes:[{...lesson('a1',1),notionLocalOnly:true},lesson('a2',2)]},
     {id:'b',name:'Materia B',day:2,classes:[lesson('b1',1)]}
   ]));
   const app = await _electron.launch(process.argv[2]
@@ -20,7 +20,8 @@ const path = require('node:path');
     await page.locator('.card[data-id="a"]').click();
     await page.locator('.delete-class[data-id="a1"]').click();
     assert.equal(await page.locator('#delete-location').inputValue(),'local');
-    assert.deepEqual(await page.locator('#delete-location option').allTextContents(),['Solo en esta PC','En esta PC y en Notion']);
+    assert.deepEqual(await page.locator('#delete-location option').allTextContents(),['Solo en esta PC']);
+    assert.match(await page.locator('#delete-details').innerText(),/únicamente se puede borrar de esta PC/);
     await page.locator('button[value="cancel"]').click();
     assert.equal(await page.locator('.class-row').count(),2);
     await page.locator('.delete-class[data-id="a1"]').click();
