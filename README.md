@@ -2,7 +2,15 @@
 
 Aplicación de Windows para apuntes de clase, con cuadernos por materia, fechas semanales, clases numeradas y tema oscuro.
 
-Descargá el ejecutable desde la sección **Releases** del repositorio y abrilo en tu notebook con Windows.
+Descargá `Anotador-Setup-<versión>.exe` desde la sección **Releases** del repositorio y abrilo en tu notebook con Windows. Se instala en tu usuario, sin permisos de administrador, y crea un acceso directo.
+
+## Versiones y actualización automática
+
+Anotador busca nuevas versiones en las Releases de GitHub al abrirse y cada 4 horas. Si encuentra una, la descarga en segundo plano y muestra **⟳ Reiniciar para actualizar** en el panel lateral. Al pulsarlo guarda los apuntes y reinicia con la versión nueva; si no lo pulsás, se instala sola al cerrar la app. La versión instalada se ve al pie del panel lateral, junto a **Buscar actualizaciones**.
+
+Los apuntes no se tocan al actualizar ni al desinstalar: siguen en la carpeta de datos de Windows (`%APPDATA%\Anotador`), la misma que usaba el ejecutable portátil anterior. Quien tenga el `.exe` portátil viejo debe instalar `Anotador-Setup` una vez; desde ahí las actualizaciones llegan solas. El portátil no puede reemplazarse a sí mismo.
+
+Numeración: `package.json` define la versión mayor y menor (por ejemplo `1.1`). Cada publicación de GitHub Actions completa el último número con el número de ejecución (`1.1.12`, `1.1.13`…) y crea la release `v1.1.12` con el instalador, `latest.yml` y el `.blockmap` que usa el actualizador. Para un cambio grande, subí la versión menor o mayor en `package.json`. Prueba del módulo: `npm test`.
 
 El botón **Clase de hoy** abre o crea la clase correspondiente al día de cursada. Incluye listas, capturas movibles y redimensionables, y adjuntos PDF y PowerPoint que se abren con la aplicación asociada en Windows.
 
@@ -17,7 +25,7 @@ Requiere Node.js 24 y Windows para generar el ejecutable.
 ```sh
 npm ci
 npm start
-npm run build
+npm run build    # instalador en dist/, sin publicar
 ```
 
 El flujo de GitHub Actions genera una descarga para Windows cuando se actualiza la aplicación en la rama principal.

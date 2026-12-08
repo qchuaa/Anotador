@@ -166,3 +166,10 @@ nav { max-height: calc(100vh - 420px); }
 .shot-move { top: 0; right: 0; cursor: grab; }
 .shot-move:active { cursor: grabbing; }
 .shot-tools .shot-resize { bottom: 0; right: 0; cursor: nwse-resize; width: 26px; height: 26px; padding: 0; }
+footer .update-ready[hidden] { display: none; }
+footer .update-ready { background: #2f3a2c; color: #cfe3c6; border: 1px solid #4b5f45; margin-bottom: 8px; }
+footer .update-ready:hover { background: #3a4836; }
+footer .app-version { display: block; margin-top: 6px; }
+footer .app-version .link-button { display: inline; width: auto; padding: 0; margin: 0; border: 0; color: inherit; font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
+footer .app-version .link-button:hover { background: transparent; color: var(--text, #e2e2dc); }
+footer .app-version .link-button:disabled { text-decoration: none; cursor: default; opacity: .8; }

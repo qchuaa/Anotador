@@ -27,15 +27,16 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
-      - run: npm run build
+      - run: npm test
+      - name: Fijar versión
+        shell: pwsh
+        run: |
+          $base = (node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          $version = "$base.${{ github.run_number }}"
+          npm version $version --no-git-tag-version --allow-same-version
+          "Versión $version"
+      - name: Compilar y publicar con actualización automática
+        run: npm run release
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Publicar ejecutable
-        shell: pwsh
-        env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = "windows-${{ github.run_number }}"
-          $asset = Get-ChildItem -LiteralPath dist -Filter '*.exe' | Select-Object -First 1
-          if (-not $asset) { throw 'No se generó el ejecutable' }
-          gh release create $tag $asset.FullName --title "Anotador para Windows" --notes "Descargá el archivo .exe y abrilo en tu notebook con Windows. Configurá tu clave de OpenAI en Ajustes de IA. Los apuntes se guardan localmente en cada computadora." --target ${{ github.sha }} --latest
