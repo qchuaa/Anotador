@@ -10,7 +10,7 @@ Anotador busca nuevas versiones en las Releases de GitHub al abrirse y cada 4 ho
 
 Los apuntes no se tocan al actualizar ni al desinstalar: siguen en la carpeta de datos de Windows (`%APPDATA%\Anotador`), la misma que usaba el ejecutable portátil anterior. Quien tenga el `.exe` portátil viejo debe instalar `Anotador-Setup` una vez; desde ahí las actualizaciones llegan solas. El portátil no puede reemplazarse a sí mismo.
 
-Numeración: `package.json` define la versión mayor y menor (por ejemplo `1.1`). Cada publicación de GitHub Actions completa el último número con el número de ejecución (`1.1.12`, `1.1.13`…) y crea la release `v1.1.12` con el instalador, `latest.yml` y el `.blockmap` que usa el actualizador. Para un cambio grande, subí la versión menor o mayor en `package.json`. Prueba del módulo: `npm test`.
+Numeración: `package.json` define la versión mayor y menor (por ejemplo `1.1`). Cada publicación de GitHub Actions completa el último número con el número de ejecución (`1.1.12`, `1.1.13`…) y crea la release `v1.1.12` con el instalador, `latest.yml` y el `.blockmap` que usa el actualizador. Para un cambio grande, subí la versión menor o mayor en `package.json`. Prueba del módulo: `node scripts/test-updater.cjs` (también corre con `npm test`).
 
 El botón **Clase de hoy** abre o crea la clase correspondiente al día de cursada. Incluye listas, capturas movibles y redimensionables, y adjuntos PDF y PowerPoint que se abren con la aplicación asociada en Windows.
 
@@ -28,7 +28,17 @@ npm start
 npm run build    # instalador en dist/, sin publicar
 ```
 
-El flujo de GitHub Actions genera una descarga para Windows cuando se actualiza la aplicación en la rama principal.
+El flujo de GitHub Actions genera una descarga para Windows cuando se actualiza la aplicación en la rama principal. Antes de publicar corre todas las pruebas, primero sobre el código y después sobre el ejecutable compilado; si alguna falla, no se publica. En cada pull request corren las mismas pruebas sin publicar nada.
+
+### Pruebas
+
+```sh
+npm test                 # las pruebas de scripts/ sobre el código fuente
+npm run build
+npm run test:packaged    # las mismas pruebas sobre dist/win-unpacked/Anotador.exe, más la verificación del app.asar
+```
+
+Cada prueba usa un perfil temporal aislado, simula la IA y Notion, y no envía datos reales. Para agregar una prueba, creá `scripts/test-<nombre>.cjs`: `npm test` la toma automáticamente. Si abre la app con Electron, aceptá como primer argumento la ruta de un ejecutable empaquetado, como hacen las demás.
 
 ## Edición y atajos
 

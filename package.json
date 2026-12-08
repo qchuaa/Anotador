@@ -4,7 +4,8 @@
   "description": "Cuadernos de clase para Windows",
   "main": "src/main.cjs",
   "scripts": {
-    "test": "node scripts/test-updater.cjs",
+    "test": "node scripts/run-tests.cjs",
+    "test:packaged": "node scripts/run-tests.cjs dist/win-unpacked/Anotador.exe",
     "start": "electron .",
     "build": "electron-builder --win nsis --publish never",
     "release": "electron-builder --win nsis --publish always"
