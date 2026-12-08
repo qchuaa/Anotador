@@ -52,7 +52,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
   // Image remains selected while Ctrl+E requests its explanation, with no coordinate-based margin.
   await page.keyboard.press('Control+e');await page.keyboard.press('Control+e');
   await page.waitForFunction(()=>document.querySelectorAll('.ai-note').length===3);
-  const requests=await app.evaluate(()=>globalThis.testRequests);assert.equal(requests.length,2);assert.equal(requests[1].image,image);
+  const requests=await app.evaluate(()=>globalThis.testRequests);assert.equal(requests.length,2);assert.match(requests[1].capture,/^[a-f0-9]{64}\.png$/);assert.equal('data:image/png;base64,'+fs.readFileSync(path.join(profile,'captures',requests[1].capture)).toString('base64'),image,'la captura se guarda como archivo aparte');
   assert.equal(await page.locator('.ai-note').last().evaluate(el=>el.style.marginTop),'');
   const bounds=await shot.boundingBox();
   const hit=await shot.evaluate(el=>{const r=el.getBoundingClientRect();for(let y=r.top+4;y<r.bottom-24;y+=8)for(let x=r.left+4;x<r.right-4;x+=8)if(document.elementFromPoint(x,y)?.closest('.shot')===el)return {x,y};});

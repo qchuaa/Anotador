@@ -2,6 +2,7 @@ const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:p
 const {htmlBlocks,rich,block}=require('./notion-content.cjs');
 const VERSION='2026-03-11';
 const hash=value=>crypto.createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
+const {isCaptureName,MIME:CAPTURE_MIME}=require('./storage.cjs');
 const lessonHash=c=>hash({title:c.title,number:c.number,date:c.date,html:c.html,images:c.images,files:c.files});
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function parsePageId(value){const match=String(value||'').split('?')[0].match(/[a-f0-9]{8}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{12}/i);if(!match)throw Error('Pegá el enlace de una página de Notion válida.');const id=match[0].replaceAll('-','');return `${id.slice(0,8)}-${id.slice(8,12)}-${id.slice(12,16)}-${id.slice(16,20)}-${id.slice(20)}`.toLowerCase();}
@@ -120,6 +121,7 @@ class NotionSync {
   const media=[];
   const imported=[...require('linkedom').parseHTML('<html><body>'+String(item.html||'')+'</body></html>').document.querySelectorAll('.docx-import img,.notion-import img')].map((im,i)=>({id:'word-'+i,src:im.getAttribute('src'),x:0,y:i}));
   for(const im of [...(item.images||[]),...imported].sort((a,b)=>a.y-b.y||a.x-b.x)){
+   if(im.file!==undefined){if(!isCaptureName(im.file)){warnings.push('Una captura tiene un identificador inválido.');continue;}const ext=path.extname(im.file);media.push({filePath:path.join(this.dir,'captures',im.file),name:'Captura-'+im.id+ext,mime:CAPTURE_MIME[ext],type:'image'});continue;}
    const match=String(im.src).match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([a-zA-Z0-9+/=\r\n]+)$/);
    if(!match){warnings.push('Una captura tiene un formato que no se pudo subir.');continue;}
    media.push({buffer:Buffer.from(match[2],'base64'),name:'Captura-'+im.id+'.'+match[1].split('/')[1],mime:match[1],type:'image'});
