@@ -4,11 +4,12 @@ const VERSION='2026-03-11';
 const hash=value=>crypto.createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
 const {isCaptureName,MIME:CAPTURE_MIME}=require('./storage.cjs');
 const lessonHash=c=>hash({title:c.title,number:c.number,date:c.date,html:c.html,images:c.images,files:c.files});
+const isGone=e=>e?.status===404||(e?.status===400&&/archiv|trash/i.test(String(e?.data?.message||e?.message||'')));
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function parsePageId(value){const match=String(value||'').split('?')[0].match(/[a-f0-9]{8}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{12}/i);if(!match)throw Error('Pegá el enlace de una página de Notion válida.');const id=match[0].replaceAll('-','');return `${id.slice(0,8)}-${id.slice(8,12)}-${id.slice(12,16)}-${id.slice(16,20)}-${id.slice(20)}`.toLowerCase();}
 class NotionSync {
- constructor({dir,readBooks,encrypt,decrypt,fetchImpl=globalThis.fetch,wait=delay,requestGap=350,debounceMs=15000,maxWaitMs=60000}){
-  Object.assign(this,{dir,readBooks,encrypt,decrypt,fetch:fetchImpl,wait,requestGap,debounceMs,maxWaitMs});
+ constructor({dir,readBooks,writeBooks,onRemoved,encrypt,decrypt,fetchImpl=globalThis.fetch,wait=delay,requestGap=350,debounceMs=15000,maxWaitMs=60000}){
+  Object.assign(this,{dir,readBooks,writeBooks,onRemoved,encrypt,decrypt,fetch:fetchImpl,wait,requestGap,debounceMs,maxWaitMs});
   this.file=path.join(dir,'notion-sync.json');this.state={config:{automatic:true},scopes:{}};this.busy=false;this.timer=null;this.firstDirty=0;this.nextRequest=0;this.retryAt=0;
   try{this.state=JSON.parse(fs.readFileSync(this.file,'utf8'));}catch(e){if(e.code!=='ENOENT')this.storageError='No se pudo leer la configuración de Notion. Se conservó el archivo para recuperarlo.';}
  }
@@ -16,7 +17,8 @@ class NotionSync {
  scope(){const id=this.state.config.parentId;return this.state.scopes[id]||(this.state.scopes[id]={books:{},classes:{},uploads:{}});}
  status(){
   const config=this.state.config;let pending=0,warnings=[];
-  if(config.parentId){const scope=this.scope();for(const b of this.readBooks()){if(scope.books[b.id]?.title!==b.name)pending++;for(const c of b.classes){if(c.notionLocalOnly)continue;const r=scope.classes[c.id];if(!r || r.hash!==lessonHash(c)||r.pending)pending++;if(r?.warnings)warnings.push(...r.warnings);}}}
+  if(config.parentId){const scope=this.scope(),deleting=this.deletingKeys();for(const b of this.readBooks()){if(deleting.has(b.id+':')){warnings.push('El cuaderno «'+b.name+'» quedó a medio borrar: se termina de borrar en la próxima sincronización.');continue;}if(scope.books[b.id]?.title!==b.name)pending++;for(const c of b.classes){if(c.notionLocalOnly)continue;if(deleting.has(b.id+':'+c.id)){warnings.push('La clase «'+(c.title||'Clase')+'» quedó a medio borrar: se termina de borrar en la próxima sincronización.');continue;}const r=scope.classes[c.id];if(!r || r.hash!==lessonHash(c)||r.pending)pending++;if(r?.warnings)warnings.push(...r.warnings);}}}
+  warnings.push(...(this.state.notices||[]).filter(n=>Date.now()-n.at<864e5).map(n=>n.text));
   return {configured:!!config.encryptedToken,parentId:config.parentId||'',destinationUrl:config.parentId?'https://www.notion.so/'+config.parentId.replaceAll('-',''):'',automatic:config.automatic!==false,workspace:config.workspace||'',busy:this.busy,pulling:!!this.pulling,pending,lastPull:this.state.lastPull||null,lastSuccess:this.state.lastSuccess||null,error:this.storageError||this.state.error||'',warnings:[...new Set(warnings)],retryAt:this.retryAt};
  }
  token(){return this.decrypt(Buffer.from(this.state.config.encryptedToken,'base64'));}
@@ -157,18 +159,11 @@ class NotionSync {
   if(!this.state.config.encryptedToken)throw Error('Primero conectá Notion.');
   clearTimeout(this.timer);this.timer=null;this.busy=true;this.firstDirty=0;this.retryAt=0;this.state.error='';this.state.fatal=false;
   try{
-   this.checkPendingDeletes();await require('./notion-dictionary.cjs').syncDictionary(this);
-   this.restoreImportedMappings();const books=JSON.parse(JSON.stringify(this.readBooks())),scope=this.scope();
+   this.restoreImportedMappings();await this.retryDeletions();await this.removeTrashed();await require('./notion-dictionary.cjs').syncDictionary(this);
+   const books=JSON.parse(JSON.stringify(this.readBooks())),scope=this.scope(),deleting=this.deletingKeys();
    for(const b of books){
-    const notebook=await this.ensurePage(scope.books,b.id,this.state.config.parentId,b.name);
-    if(force){const page=await this.request('GET','/pages/'+notebook.id);if(page.archived||page.in_trash)throw Error('Un cuaderno está en la papelera de Notion. Restauralo para sincronizar.');}
-    for(const item of [...b.classes].filter(c=>!c.notionLocalOnly).sort((a,b)=>String(a.date).localeCompare(String(b.date))||(a.number||0)-(b.number||0))){
-     const title=`${item.date||''} · Clase ${item.number||''}${item.title && item.title!=='Clase '+item.number?' · '+item.title:''}`;
-     const record=await this.ensurePage(scope.classes,item.id,notebook.id,title);
-     if(record.pullIncomplete){continue;}
-     if(force){const page=await this.request('GET','/pages/'+record.id);if(page.archived||page.in_trash)throw Error('Una clase está en la papelera de Notion. Restaurala para sincronizar.');}
-     if(record.hash!==lessonHash(item)||record.pending||(force&&!record.pulled))await this.syncClass(record,item,scope);
-    }
+    if(deleting.has(b.id+':'))continue;
+    await this.retryIfGone(()=>this.pushBook(b,scope,force,deleting),()=>this.heal(b,scope));
    }
    this.state.lastSuccess=new Date().toISOString();this.state.failures=0;this.state.error='';this.persist();
   }catch(e){
@@ -177,7 +172,81 @@ class NotionSync {
   }finally{this.busy=false;}
   const status=this.status();if(!status.error)this.schedule(status.pending?1000:60000);return status;
  }
- checkPendingDeletes(){if(Object.keys(this.state.deletions||{}).length)throw Error('Hay un borrado sin completar. Volvé a borrar ese elemento para reintentarlo o elegí Solo en esta PC.');}
+ async pushBook(b,scope,force,deleting){
+  if(this.state.tombstones?.[b.id])return;
+  if(force)await this.revive(scope.books,b.id,b);
+  const notebook=await this.ensurePage(scope.books,b.id,this.state.config.parentId,b.name);
+  for(const item of [...b.classes].filter(c=>!c.notionLocalOnly&&!deleting.has(b.id+':'+c.id)).sort((a,b)=>String(a.date).localeCompare(String(b.date))||(a.number||0)-(b.number||0))){
+   await this.retryIfGone(async()=>{
+    if(this.state.tombstones?.[b.id]||this.state.tombstones?.[item.id])return;
+    if(force)await this.revive(scope.classes,item.id);
+    const title=`${item.date||''} · Clase ${item.number||''}${item.title && item.title!=='Clase '+item.number?' · '+item.title:''}`;
+    const record=await this.ensurePage(scope.classes,item.id,notebook.id,title);
+    if(record.pullIncomplete)return;
+    if(record.hash!==lessonHash(item)||record.pending||(force&&!record.pulled))await this.syncClass(record,item,scope);
+   },async()=>{await this.heal(b,scope);await this.revive(scope.classes,item.id);});
+  }
+ }
+ // An edit failed because a page is in Notion's trash or no longer exists: apply deletions made from
+ // another PC or from Notion, recreate what Notion deleted for good, and try once more.
+ async retryIfGone(task,heal){try{return await task();}catch(e){if(!isGone(e))throw e;await heal();return task();}}
+ async heal(b,scope){await this.removeTrashed();if(!this.state.tombstones?.[b.id])await this.revive(scope.books,b.id,b);}
+ async remotePage(id){try{const page=await this.request('GET','/pages/'+id);return page.in_trash||page.archived?'trash':'ok';}catch(e){if(e.status===404)return 'missing';throw e;}}
+ // Only for pages Notion deleted for good (not in the trash): the copy here is recreated in Notion.
+ async revive(records,key,book){
+  const record=records[key];if(!record?.id||await this.remotePage(record.id)!=='missing')return false;
+  records[key]={creationTitle:'Anotador · '+crypto.randomUUID()};
+  // A new notebook page has no classes yet: create them again under it.
+  if(book)for(const c of book.classes)if(this.scope().classes[c.id])this.scope().classes[c.id]={creationTitle:'Anotador · '+crypto.randomUUID()};
+  this.persist();return true;
+ }
+ // A notebook or class sent to Notion's trash (with «En esta PC y en Notion» from another PC, or from Notion)
+ // is deleted from this PC too, so every PC ends up with the same notebooks.
+ async removeTrashed(){
+  if(!this.writeBooks||!this.state.config.parentId)return;
+  const scope=this.scope(),books=this.readBooks(),removed=[];
+  const state=async(id,listed)=>{const child=listed.get(id);if(child)return child.in_trash||child.archived?'trash':'ok';return this.remotePage(id);};
+  const listing=async id=>new Map((await this.children(id)).filter(c=>c.type==='child_page').map(c=>[c.id,c]));
+  const roots=await listing(this.state.config.parentId);
+  for(const b of books){
+   const record=scope.books[b.id];if(!record?.id)continue;
+   const remote=await state(record.id,roots);
+   if(remote==='trash'){removed.push({book:b});continue;}
+   if(remote==='missing')continue;
+   const linked=b.classes.filter(c=>!c.notionLocalOnly&&scope.classes[c.id]?.id);if(!linked.length)continue;
+   const pages=await listing(record.id);
+   for(const c of linked)if(await state(scope.classes[c.id].id,pages)==='trash')removed.push({book:b,item:c});
+  }
+  if(!removed.length)return;
+  const now=Date.now(),ids=[];this.state.tombstones=Object.fromEntries(Object.entries(this.state.tombstones||{}).filter(([,at])=>now-at<30*864e5));
+  for(const {book,item} of removed){
+   for(const c of item?[item]:book.classes){this.state.tombstones[c.id]=now;ids.push(c.id);delete scope.classes[c.id];}
+   if(!item){this.state.tombstones[book.id]=now;ids.push(book.id);delete scope.books[book.id];}
+   this.notice((item?'La clase «'+(item.title||'Clase')+'» de «'+book.name+'»':'El cuaderno «'+book.name+'»')+' se borró de Notion, así que también se quitó de esta PC.');
+  }
+  this.persist();
+  await this.writeBooks(this.withoutDeleted(this.readBooks()));this.onRemoved?.(ids,removed.length===1?this.state.notices.at(-1).text:removed.length+' cuadernos o clases se borraron de Notion, así que también se quitaron de esta PC.');
+ }
+ // Never let an older copy (for example a save that was on its way) bring back what was deleted.
+ withoutDeleted(books){const t=this.state.tombstones||{};return books.filter(b=>!t[b.id]).map(b=>b.classes.some(c=>t[c.id])?{...b,classes:b.classes.filter(c=>!t[c.id])}:b);}
+ notice(text){const now=Date.now();this.state.notices=[...(this.state.notices||[]).filter(n=>now-n.at<864e5&&n.text!==text),{text,at:now}].slice(-10);}
+ deletingKeys(){const parent=this.state.config.parentId;return new Set(Object.entries(this.state.deletions||{}).filter(([,d])=>d.parentId===parent).map(([key])=>key));}
+ // A deletion chosen with «En esta PC y en Notion» that did not finish: send the page to the trash again
+ // without blocking the rest of the sync. The copy still here is then removed like any page in the trash.
+ async retryDeletions(){
+  const parent=this.state.config.parentId,scope=this.scope();
+  for(const [key,pending] of Object.entries(this.state.deletions||{})){
+   if(pending.parentId!==parent||!this.writeBooks)continue;
+   let gone=false;
+   try{const page=await this.request('GET','/pages/'+pending.pageId);if(!page.in_trash&&!page.archived)await this.request('PATCH','/pages/'+pending.pageId,{in_trash:true});}
+   catch(e){if(e.status!==404)throw e;gone=true;}
+   const [bookId,classId]=key.split(':'),record=classId?scope.classes[classId]:scope.books[bookId];
+   // Make sure removeTrashed finds the page that this deletion refers to.
+   if(!gone&&record)record.id=pending.pageId;
+   if(gone){const t=this.state.tombstones??={};t[classId||bookId]=Date.now();await this.writeBooks(this.withoutDeleted(this.readBooks()));this.onRemoved?.([classId||bookId],'Se terminó un borrado que había quedado pendiente.');}
+   delete this.state.deletions[key];this.persist();
+  }
+ }
  async deleteItem(data,writeBooks){return require('./notion-delete.cjs').deleteItem(this,data,writeBooks);}
  restoreImportedMappings(){
   if(!this.state.config.parentId)return;

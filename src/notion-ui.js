@@ -40,7 +40,7 @@ $('#notion-sync-now').onclick=async()=>{
  if(!notionState?.configured)return openNotionSettings();
  capture();await saveChain;
  $('#notion-sync-now').disabled=true;
- try{const state=await api.notionSync();showNotionState(state);toast(state.error|| (state.pending?'Quedan cambios pendientes; se enviarán en el próximo intento.':state.warnings.length?'Sincronizado con avisos. Revisalos en Notion · Ajustes.':'Todos tus cuadernos están sincronizados con Notion.'));}catch(e){toast(e.message);}finally{refreshNotion();}
+ try{const state=await api.notionSync();showNotionState(state);toast(state.error|| (state.pending?'Quedan cambios pendientes; se enviarán en el próximo intento.':state.warnings.length===1?state.warnings[0]:state.warnings.length?'Sincronizado con avisos. Revisalos en Notion · Ajustes.':'Todos tus cuadernos están sincronizados con Notion.'));}catch(e){toast(e.message);}finally{refreshNotion();}
 };
 window.addEventListener('online',()=>{if(notionState?.configured&&notionState.automatic)api.notionSync().then(showNotionState).catch(()=>{});});
 refreshNotion();setInterval(refreshNotion,2500);
