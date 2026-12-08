@@ -4,6 +4,7 @@ const VERSION='2026-03-11';
 const hash=value=>crypto.createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
 const {isCaptureName,MIME:CAPTURE_MIME}=require('./storage.cjs');
 const lessonHash=c=>hash({title:c.title,number:c.number,date:c.date,html:c.html,images:c.images,files:c.files});
+const isGone=e=>e?.status===404||(e?.status===400&&/archiv|trash/i.test(String(e?.data?.message||e?.message||'')));
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function parsePageId(value){const match=String(value||'').split('?')[0].match(/[a-f0-9]{8}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{4}-?[a-f0-9]{12}/i);if(!match)throw Error('Pegá el enlace de una página de Notion válida.');const id=match[0].replaceAll('-','');return `${id.slice(0,8)}-${id.slice(8,12)}-${id.slice(12,16)}-${id.slice(16,20)}-${id.slice(20)}`.toLowerCase();}
 class NotionSync {
@@ -16,7 +17,8 @@ class NotionSync {
  scope(){const id=this.state.config.parentId;return this.state.scopes[id]||(this.state.scopes[id]={books:{},classes:{},uploads:{}});}
  status(){
   const config=this.state.config;let pending=0,warnings=[];
-  if(config.parentId){const scope=this.scope();for(const b of this.readBooks()){if(scope.books[b.id]?.title!==b.name)pending++;for(const c of b.classes){if(c.notionLocalOnly)continue;const r=scope.classes[c.id];if(!r || r.hash!==lessonHash(c)||r.pending)pending++;if(r?.warnings)warnings.push(...r.warnings);}}}
+  if(config.parentId){const scope=this.scope(),deleting=this.deletingKeys();for(const b of this.readBooks()){if(deleting.has(b.id+':')){warnings.push(this.deletionWarning('El cuaderno «'+b.name+'»',b.id+':'));continue;}if(scope.books[b.id]?.title!==b.name)pending++;for(const c of b.classes){if(c.notionLocalOnly)continue;if(deleting.has(b.id+':'+c.id)){warnings.push(this.deletionWarning('La clase «'+(c.title||'Clase')+'»',b.id+':'+c.id));continue;}const r=scope.classes[c.id];if(!r || r.hash!==lessonHash(c)||r.pending)pending++;if(r?.warnings)warnings.push(...r.warnings);}}}
+  warnings.push(...(this.state.notices||[]).filter(n=>Date.now()-n.at<864e5).map(n=>n.text));
   return {configured:!!config.encryptedToken,parentId:config.parentId||'',destinationUrl:config.parentId?'https://www.notion.so/'+config.parentId.replaceAll('-',''):'',automatic:config.automatic!==false,workspace:config.workspace||'',busy:this.busy,pulling:!!this.pulling,pending,lastPull:this.state.lastPull||null,lastSuccess:this.state.lastSuccess||null,error:this.storageError||this.state.error||'',warnings:[...new Set(warnings)],retryAt:this.retryAt};
  }
  token(){return this.decrypt(Buffer.from(this.state.config.encryptedToken,'base64'));}
@@ -157,18 +159,11 @@ class NotionSync {
   if(!this.state.config.encryptedToken)throw Error('Primero conectá Notion.');
   clearTimeout(this.timer);this.timer=null;this.busy=true;this.firstDirty=0;this.retryAt=0;this.state.error='';this.state.fatal=false;
   try{
-   this.checkPendingDeletes();await require('./notion-dictionary.cjs').syncDictionary(this);
-   this.restoreImportedMappings();const books=JSON.parse(JSON.stringify(this.readBooks())),scope=this.scope();
+   await this.retryDeletions();await require('./notion-dictionary.cjs').syncDictionary(this);
+   this.restoreImportedMappings();const books=JSON.parse(JSON.stringify(this.readBooks())),scope=this.scope(),deleting=this.deletingKeys();
    for(const b of books){
-    const notebook=await this.ensurePage(scope.books,b.id,this.state.config.parentId,b.name);
-    if(force){const page=await this.request('GET','/pages/'+notebook.id);if(page.archived||page.in_trash)throw Error('Un cuaderno está en la papelera de Notion. Restauralo para sincronizar.');}
-    for(const item of [...b.classes].filter(c=>!c.notionLocalOnly).sort((a,b)=>String(a.date).localeCompare(String(b.date))||(a.number||0)-(b.number||0))){
-     const title=`${item.date||''} · Clase ${item.number||''}${item.title && item.title!=='Clase '+item.number?' · '+item.title:''}`;
-     const record=await this.ensurePage(scope.classes,item.id,notebook.id,title);
-     if(record.pullIncomplete){continue;}
-     if(force){const page=await this.request('GET','/pages/'+record.id);if(page.archived||page.in_trash)throw Error('Una clase está en la papelera de Notion. Restaurala para sincronizar.');}
-     if(record.hash!==lessonHash(item)||record.pending||(force&&!record.pulled))await this.syncClass(record,item,scope);
-    }
+    if(deleting.has(b.id+':'))continue;
+    await this.retryIfGone(()=>this.pushBook(b,scope,force,deleting),()=>this.reviveBook(b,scope));
    }
    this.state.lastSuccess=new Date().toISOString();this.state.failures=0;this.state.error='';this.persist();
   }catch(e){
@@ -177,7 +172,57 @@ class NotionSync {
   }finally{this.busy=false;}
   const status=this.status();if(!status.error)this.schedule(status.pending?1000:60000);return status;
  }
- checkPendingDeletes(){if(Object.keys(this.state.deletions||{}).length)throw Error('Hay un borrado sin completar. Volvé a borrar ese elemento para reintentarlo o elegí Solo en esta PC.');}
+ async pushBook(b,scope,force,deleting){
+  if(force)await this.reviveBook(b,scope);
+  const notebook=await this.ensurePage(scope.books,b.id,this.state.config.parentId,b.name);
+  for(const item of [...b.classes].filter(c=>!c.notionLocalOnly&&!deleting.has(b.id+':'+c.id)).sort((a,b)=>String(a.date).localeCompare(String(b.date))||(a.number||0)-(b.number||0))){
+   await this.retryIfGone(async()=>{
+    if(force)await this.revive(scope.classes,item.id,'La clase «'+(item.title||'Clase')+'» de «'+b.name+'»');
+    const title=`${item.date||''} · Clase ${item.number||''}${item.title && item.title!=='Clase '+item.number?' · '+item.title:''}`;
+    const record=await this.ensurePage(scope.classes,item.id,notebook.id,title);
+    if(record.pullIncomplete)return;
+    if(record.hash!==lessonHash(item)||record.pending||(force&&!record.pulled))await this.syncClass(record,item,scope);
+   },async()=>{await this.reviveBook(b,scope);await this.revive(scope.classes,item.id,'La clase «'+(item.title||'Clase')+'» de «'+b.name+'»');});
+  }
+ }
+ // A page that is in Notion's trash (or was deleted for good) makes every edit fail.
+ // While the copy still exists in this PC, the app is the source: heal the link once and retry.
+ async retryIfGone(task,heal){try{return await task();}catch(e){if(!isGone(e))throw e;await heal();return task();}}
+ async remotePage(id){try{const page=await this.request('GET','/pages/'+id);return page.in_trash||page.archived?'trash':'ok';}catch(e){if(e.status===404)return 'missing';throw e;}}
+ async revive(records,key,label){
+  const record=records[key];if(!record?.id)return false;
+  const state=await this.remotePage(record.id);if(state==='ok')return false;
+  let restored=false;
+  if(state==='trash'){try{await this.request('PATCH','/pages/'+record.id,{in_trash:false});restored=(await this.remotePage(record.id))==='ok';}catch(e){if(!isGone(e))throw e;}}
+  if(!restored)records[key]={creationTitle:'Anotador · '+crypto.randomUUID()};
+  this.notice(label+(restored?' estaba en la papelera de Notion y se restauró porque sigue en esta PC.':' ya no estaba en Notion y se volvió a crear porque sigue en esta PC.')+' Para quitarlo de Notion, borralo en la app con «En esta PC y en Notion».');
+  this.persist();return restored?'restored':'recreated';
+ }
+ async reviveBook(b,scope){
+  const result=await this.revive(scope.books,b.id,'El cuaderno «'+b.name+'»');
+  // A new notebook page has no classes yet: create them again under it.
+  if(result==='recreated')for(const c of b.classes)if(scope.classes[c.id])scope.classes[c.id]={creationTitle:'Anotador · '+crypto.randomUUID()};
+  if(result)this.persist();return result;
+ }
+ notice(text){const now=Date.now();this.state.notices=[...(this.state.notices||[]).filter(n=>now-n.at<864e5&&n.text!==text),{text,at:now}].slice(-10);}
+ deletingKeys(){const parent=this.state.config.parentId;return new Set(Object.entries(this.state.deletions||{}).filter(([,d])=>d.parentId===parent).map(([key])=>key));}
+ // A deletion chosen with «En esta PC y en Notion» that did not finish: send the page to the trash again
+ // without blocking the rest of the sync. The copy that is still in this PC is never uploaded again.
+ async retryDeletions(){
+  const parent=this.state.config.parentId,books=this.readBooks();
+  for(const [key,pending] of Object.entries(this.state.deletions||{})){
+   if(pending.parentId!==parent)continue;
+   if(!pending.remoteDone){
+    try{const page=await this.request('GET','/pages/'+pending.pageId);if(!page.in_trash&&!page.archived)await this.request('PATCH','/pages/'+pending.pageId,{in_trash:true});}
+    catch(e){if(e.status!==404)throw e;}
+    pending.remoteDone=true;
+   }
+   const [bookId,classId]=key.split(':'),book=books.find(b=>b.id===bookId);
+   if(!(classId?book?.classes.some(c=>c.id===classId):book))delete this.state.deletions[key];
+   this.persist();
+  }
+ }
+ deletionWarning(label,key){return label+(this.state.deletions[key].remoteDone?' ya está en la papelera de Notion pero sigue en esta PC. Volvé a borrarlo para terminar.':' quedó a medio borrar: se vuelve a enviar a la papelera de Notion en la próxima sincronización y no se sube más.');}
  async deleteItem(data,writeBooks){return require('./notion-delete.cjs').deleteItem(this,data,writeBooks);}
  restoreImportedMappings(){
   if(!this.state.config.parentId)return;

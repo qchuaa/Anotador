@@ -22,7 +22,8 @@ async function deleteItem(sync,{bookId,classId,location},writeBooks){
    // Persist before the request: an uncertain response must never resurrect the page.
    sync.state.deletions[key]=existing||{pageId,parentId};sync.persist();
    const target=sync.state.deletions[key].pageId;
-   let page=await sync.request('GET','/pages/'+target);
+   // A page that Notion already deleted for good counts as deleted.
+   let page;try{page=await sync.request('GET','/pages/'+target);}catch(e){if(e.status!==404)throw e;page={in_trash:true};}
    if(!page.in_trash&&!page.archived)await sync.request('PATCH','/pages/'+target,{in_trash:true});
   }
   const latest=sync.readBooks();
@@ -30,6 +31,9 @@ async function deleteItem(sync,{bookId,classId,location},writeBooks){
   if(classId){if(current)current.classes=current.classes.filter(c=>c.id!==classId);}
   await writeBooks(classId?latest:latest.filter(b=>b.id!==bookId));
   delete sync.state.deletions[key];
+  // Forget the links of what no longer exists here, so a later copy never points to a page in the trash.
+  const scope=sync.state.config.parentId?sync.scope():null;
+  if(scope){if(classId)delete scope.classes[classId];else{for(const c of book.classes)delete scope.classes[c.id];delete scope.books[bookId];}}
   if(!classId){for(const pending of Object.keys(sync.state.deletions))if(pending.startsWith(bookId+':'))delete sync.state.deletions[pending];}
   sync.state.error='';sync.persist();completed=true;
   return {books:sync.readBooks()};
