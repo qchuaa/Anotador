@@ -4,9 +4,10 @@
   "description": "Cuadernos de clase para Windows",
   "main": "src/main.cjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node scripts/run-tests.cjs",
     "start": "electron .",
-    "build": "electron-builder --win portable"
+    "build": "electron-builder --win portable",
+    "test:packaged": "node scripts/run-tests.cjs dist/win-unpacked/Anotador.exe"
   },
   "keywords": [],
   "author": "Anotador",
@@ -19,16 +20,7 @@
     "jszip": "3.10.1",
     "linkedom": "^0.18.15",
     "lucide": "^1.73.0",
-    "nspell": "^2.1.5",
-    "prosemirror-commands": "^1.7.2",
-    "prosemirror-history": "^1.5.1",
-    "prosemirror-inputrules": "^1.6.0",
-    "prosemirror-keymap": "^1.2.3",
-    "prosemirror-model": "^1.25.13",
-    "prosemirror-schema-basic": "^1.2.5",
-    "prosemirror-schema-list": "^1.6.0",
-    "prosemirror-state": "^1.4.4",
-    "prosemirror-view": "^1.42.9"
+    "nspell": "^2.1.5"
   },
   "devDependencies": {
     "electron": "^45.3.2",

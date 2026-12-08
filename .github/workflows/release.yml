@@ -9,13 +9,20 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/release.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/release.yml'
 
 permissions:
   contents: write
 
 concurrency:
-  group: windows-release
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('windows-tests-{0}', github.ref) || 'windows-release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   release:
@@ -27,10 +34,15 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Probar el código fuente
+        run: npm test
       - run: npm run build
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Probar el ejecutable compilado
+        run: npm run test:packaged
       - name: Publicar ejecutable
+        if: github.event_name != 'pull_request'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
