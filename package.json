@@ -62,7 +62,6 @@
       }
     ],
     "releaseInfo": {
-      "releaseName": "Anotador ${version}",
       "releaseNotes": "Descargá Anotador-Setup y abrilo en tu notebook con Windows: se instala en tu usuario, sin pedir permisos de administrador. Las próximas versiones se descargan e instalan solas. Configurá tu clave de OpenAI en Ajustes de IA. Los apuntes se guardan localmente en cada computadora."
     }
   }
