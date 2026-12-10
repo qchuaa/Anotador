@@ -40,6 +40,20 @@ npm run test:packaged    # las mismas pruebas sobre dist/win-unpacked/Anotador.e
 
 Cada prueba usa un perfil temporal aislado, simula la IA y Notion, y no envía datos reales. Para agregar una prueba, creá `scripts/test-<nombre>.cjs`: `npm test` la toma automáticamente. Si abre la app con Electron, aceptá como primer argumento la ruta de un ejecutable empaquetado, como hacen las demás.
 
+## Copia en Mi nube (Nextcloud)
+
+En **☁ Mi nube** del panel lateral se activa una copia de cada clase en la carpeta que sincroniza el cliente de escritorio de Nextcloud. Anotador la encuentra en la configuración de Nextcloud (`%APPDATA%\Nextcloud\nextcloud.cfg`); si no está, se elige a mano. Viene apagada.
+
+Cada clase queda en `Facultad\<Materia>\<fecha> - Clase N - Título`:
+
+- `.md`: el apunte en texto, con un encabezado con materia, número, fecha y la lista de adjuntos. Es lo que lee el asistente de la facultad.
+- `.pdf`: el mismo PDF que genera **Descargar → PDF**, con capturas y explicaciones.
+- `Adjuntos\<fecha> - Clase N - Título\`: los PDF y PowerPoint adjuntos a la clase.
+
+Se copia 15 segundos después de dejar de escribir (como máximo cada minuto) y solo se reescribe lo que cambió. Sin Internet funciona igual: Nextcloud sube los archivos al volver la conexión. Si cambia el título, el número, la fecha o la materia, se reemplazan los archivos que escribió Anotador para esa clase. Borrar una clase o un cuaderno en Anotador **no** borra su copia. El estado se guarda en `nube-export.json`, junto a los datos locales.
+
+Pruebas: `node scripts/test-nube.cjs` (sin Electron) y `node scripts/test-nube-ui.cjs` (la app con un perfil y una carpeta de Nextcloud temporales).
+
 ## Edición y atajos
 
 - Las capturas se pueden mover y redimensionar libremente; el texto queda por encima.

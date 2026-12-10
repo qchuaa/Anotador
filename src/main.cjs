@@ -1,11 +1,12 @@
 const {app,BrowserWindow,ipcMain,dialog,shell,safeStorage,protocol}=require('electron');
 const fs=require('fs'),path=require('path');
-const {exportPDF}=require('./pdf-export.cjs');
+const {exportPDF,renderPDF}=require('./pdf-export.cjs');
+const {NubeExport}=require('./nube-export.cjs');
 const {NotionSync,lessonHash}=require('./notion-sync.cjs');
 const storage=require('./storage.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'anotador-captura',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 const {createUpdater}=require('./updater.cjs');
-let win,dir,notion,updater;
+let win,dir,notion,updater,nube;
 if(!app.requestSingleInstanceLock()){app.quit();}else{
 app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.show();win.focus();}});
 app.whenReady().then(()=>{
@@ -22,12 +23,15 @@ app.whenReady().then(()=>{
   if(!links[target])throw Error('Destino de Notion inválido.');return shell.openExternal(links[target]);
  }}))ipcMain.handle(name,(event,data)=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return handler(data);});
  notion.start();
+ nube=new NubeExport({dir,readBooks,renderPdf:renderPDF,inline:classes=>storage.inlineCaptures(dir,classes)});
+ for(const [name,handler] of Object.entries({nubeStatus:()=>nube.status(),nubeConfigure:data=>nube.configure(data),nubeRun:()=>nube.run({force:true}),nubeOpen:()=>{const s=nube.status();if(!s.destino)throw Error('Todavía no hay carpeta de Mi nube.');fs.mkdirSync(s.destino,{recursive:true});return shell.openPath(s.destino);},nubeChooseFolder:async()=>{const r=await dialog.showOpenDialog(win,{title:'Elegí la carpeta de Mi nube',properties:['openDirectory']});return r.canceled?null:r.filePaths[0];}}))ipcMain.handle(name,(event,data)=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return handler(data);});
+ nube.start();
 
  ipcMain.handle('dropFiles',(event,paths)=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return require('./materials.cjs').receiveFiles(paths,dir);});
  ipcMain.handle('importDocx',(event)=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return require('./docx-import.cjs').importDocx(win,dir);});
  ipcMain.handle('exportPDF',(event,payload)=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return exportPDF(win,payload&&{...payload,classes:storage.inlineCaptures(dir,payload.classes)});});
  ipcMain.handle('load',()=>readBooks());
- ipcMain.handle('save',(_,data)=>{writeBooks(notion.withoutDeleted(data));notion.onSaved();});
+ ipcMain.handle('save',(_,data)=>{writeBooks(notion.withoutDeleted(data));notion.onSaved();nube.onSaved();});
  ipcMain.handle('saveCapture',(event,dataUrl)=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return {file:storage.storeCapture(dir,dataUrl)};});
  ipcMain.handle('attach',async()=>{const r=await dialog.showOpenDialog(win,{properties:['openFile','multiSelections'],filters:[{name:'Material de clase',extensions:['pdf','ppt','pptx']}]});return r.filePaths.map(f=>{const id=crypto.randomUUID()+path.extname(f);fs.copyFileSync(f,path.join(dir,'attachments',id));return {id,name:path.basename(f)}})});
  ipcMain.handle('open',(_,id)=>{if(path.basename(id)!==id)throw Error('Archivo inválido');return shell.openPath(path.join(dir,'attachments',id))});
@@ -39,7 +43,7 @@ app.whenReady().then(()=>{
  for(const [name,handler] of Object.entries({updateStatus:()=>updater.status(),updateCheck:()=>updater.check(),updateInstall:()=>updater.install()}))ipcMain.handle(name,event=>{if(event.sender!==win.webContents)throw Error('Ventana no autorizada');return handler();});
  updater.start();
 });
-app.on('before-quit',()=>{notion?.stop();updater?.stop();});
+app.on('before-quit',()=>{notion?.stop();nube?.stop();updater?.stop();});
 app.on('window-all-closed',()=>app.quit());
 
 
