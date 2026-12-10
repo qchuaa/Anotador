@@ -44,11 +44,14 @@ Cada prueba usa un perfil temporal aislado, simula la IA y Notion, y no envía d
 
 En **☁ Mi nube** del panel lateral se activa una copia de cada clase en la carpeta que sincroniza el cliente de escritorio de Nextcloud. Anotador la encuentra en la configuración de Nextcloud (`%APPDATA%\Nextcloud\nextcloud.cfg`); si no está, se elige a mano. Viene apagada.
 
-Cada clase queda en `Facultad\<Materia>\<fecha> - Clase N - Título`:
+Cada clase es una carpeta `Facultad\<Materia>\<fecha> - Clase N - Título\` con todo junto:
 
-- `.md`: el apunte en texto, con un encabezado con materia, número, fecha y la lista de adjuntos. Es lo que lee el asistente de la facultad.
-- `.pdf`: el mismo PDF que genera **Descargar → PDF**, con capturas y explicaciones.
-- `Adjuntos\<fecha> - Clase N - Título\`: los PDF y PowerPoint adjuntos a la clase.
+- `clase.md`: el apunte en texto, con un encabezado con materia, número, fecha, capturas y adjuntos. Es lo que lee el asistente de la facultad.
+- `Captura 1.png`, `Captura 2.jpg`…: las capturas pegadas en la hoja, numeradas de arriba hacia abajo y enlazadas desde `clase.md`.
+- Los PDF y PowerPoint adjuntos a la clase, con su nombre original.
+- `clase.pdf` (opcional, apagado por defecto): el mismo PDF que genera **Descargar → PDF**. Se activa con **Guardar también un PDF de cada clase**.
+
+Las clases copiadas con el formato anterior (`.md` y `.pdf` sueltos y la carpeta `Adjuntos`) se pasan solas a este formato la primera vez que corre la copia.
 
 Se copia 15 segundos después de dejar de escribir (como máximo cada minuto) y solo se reescribe lo que cambió. Sin Internet funciona igual: Nextcloud sube los archivos al volver la conexión. Si cambia el título, el número, la fecha o la materia, se reemplazan los archivos que escribió Anotador para esa clase. Borrar una clase o un cuaderno en Anotador **no** borra su copia. El estado se guarda en `nube-export.json`, junto a los datos locales.
 
