@@ -173,3 +173,11 @@ footer .app-version { display: block; margin-top: 6px; }
 footer .app-version .link-button { display: inline; width: auto; padding: 0; margin: 0; border: 0; color: inherit; font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
 footer .app-version .link-button:hover { background: transparent; color: var(--text, #e2e2dc); }
 footer .app-version .link-button:disabled { text-decoration: none; cursor: default; opacity: .8; }
+
+#nube-dialog { width: min(620px,92vw); max-height: 90vh; overflow-y: auto; }
+#nube-dialog p { line-height: 1.5; }
+.nube-folder-row { display: flex; gap: 8px; }
+.nube-folder-row input { flex: 1; min-width: 0; }
+#nube-detail { margin-top: 16px; font-size: 12px; white-space: pre-line; line-height: 1.6; overflow-wrap: anywhere; }
+#nube-error { margin-top: 10px; color: #f1b49b; overflow-wrap: anywhere; }
+#nube-destino { overflow-wrap: anywhere; }
