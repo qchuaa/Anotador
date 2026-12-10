@@ -14,7 +14,8 @@ function showNube(s){
  if(!$('#nube-dialog').open)return;
  $('#nube-folder').value=s.root||'';
  $('#nube-folder-hint').textContent=s.root?(s.custom?'Carpeta elegida a mano.':'Encontrada en la configuración de Nextcloud.'):'No encontré Nextcloud en esta PC. Elegí la carpeta de Mi nube.';
- $('#nube-destino').textContent=s.destino?'Las clases van a '+s.destino+'\\<Materia>':'';
+ $('#nube-destino').textContent=s.destino?'Las clases van a '+s.destino+'\\<Materia>\\<Clase>':'';
+ $('#nube-pdf').checked=!!s.pdf;
  $('#nube-detail').textContent=[nubeLabel(s).replace('☁ ',''),s.lastSuccess?'Última copia: '+new Date(s.lastSuccess).toLocaleString('es-AR'):'',s.error,...(s.warnings||[])].filter(Boolean).join('\n');
  $('#nube-run').disabled=s.busy||!s.root;$('#nube-open').disabled=!s.root;
 }
@@ -31,6 +32,11 @@ $('#nube-enabled').onchange=async e=>{
   showNube(await api.nubeConfigure({enabled:e.target.checked}));
   toast(e.target.checked?'Listo: tus clases se copian a Mi nube\\Facultad.':'Copia en Mi nube apagada. Lo que ya se copió queda en la nube.');
  }catch(err){e.target.checked=false;$('#nube-error').textContent=err.message;}
+};
+$('#nube-pdf').onchange=async e=>{
+ $('#nube-error').textContent='';
+ try{showNube(await api.nubeConfigure({pdf:e.target.checked}));toast(e.target.checked?'Cada clase va a tener también su PDF.':'Listo: solo el apunte en texto. Los PDF ya copiados se quitan.');}
+ catch(err){e.target.checked=!e.target.checked;$('#nube-error').textContent=err.message;}
 };
 $('#nube-run').onclick=async()=>{
  $('#nube-run').disabled=true;$('#nube-error').textContent='';

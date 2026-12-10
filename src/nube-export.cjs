@@ -1,10 +1,11 @@
-// Copia cada clase a la carpeta que sincroniza Nextcloud (Mi nube\Facultad\<Materia>).
-// Por clase escribe un .md (texto para el asistente), un .pdf y sus adjuntos.
+// Copia cada clase a la carpeta que sincroniza Nextcloud (Mi nube\Facultad\<Materia>\<Clase>).
+// Cada clase es una carpeta con clase.md (texto para el asistente), sus capturas y sus adjuntos.
+// El PDF es opcional y viene apagado.
 // Es una copia de una sola vía: nunca lee de la nube y no borra lo que se borra en Anotador.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {parseHTML}=require('linkedom');
 
-const STATE='nube-export.json',CARPETA='Facultad',ADJUNTOS='Adjuntos';
+const STATE='nube-export.json',CARPETA='Facultad',APUNTE='clase.md',PDF='clase.pdf',FORMATO=2;
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 
@@ -80,25 +81,24 @@ function markdown(html){
 }
 
 const yaml=v=>JSON.stringify(String(v??''));
-function documentoClase(libro,c,adjuntos){
+function documentoClase(libro,c,adjuntos,capturas=[]){
  const fecha=new Date((c.date||'')+'T12:00:00');
  const cuerpo=markdown(c.html);
- const capturas=(c.images||[]).length;
  return ['---',
   'materia: '+yaml(libro.name),
   'clase: '+(Number(c.number)||0),
   'titulo: '+yaml(c.title||''),
   'fecha: '+yaml(c.date||''),
   'adjuntos:'+(adjuntos.length?'\n'+adjuntos.map(a=>'  - '+yaml(a)).join('\n'):' []'),
-  'capturas: '+capturas,
+  'capturas:'+(capturas.length?'\n'+capturas.map(a=>'  - '+yaml(a)).join('\n'):' []'),
   'id: '+yaml(c.id),
   'origen: "Anotador"',
   '---','',
   `# ${libro.name} · ${c.number?'Clase '+c.number:'Clase'}${c.title&&c.title!=='Clase '+c.number?' · '+c.title:''}`,'',
   Number.isNaN(fecha.getTime())?'':`${DIAS[fecha.getDay()]} ${c.date}`,'',
   cuerpo||'_Sin apuntes escritos en esta clase._','',
-  ...(adjuntos.length?['## Material adjunto','',...adjuntos.map(a=>`- [${path.posix.basename(a)}](${encodeURI(a)})`),'']:[]),
-  ...(capturas?[`_La clase tiene ${capturas} ${capturas===1?'captura':'capturas'}; se ven en el PDF._`,'']:[]),
+  ...(capturas.length?['## Capturas','',...capturas.map(a=>`![${path.posix.basename(a,path.posix.extname(a))}](${encodeURI(a)})`),'']:[]),
+  ...(adjuntos.length?['## Material adjunto','',...adjuntos.map(a=>`- [${a}](${encodeURI(a)})`),'']:[]),
  ].join('\n');
 }
 
@@ -107,23 +107,24 @@ class NubeExport{
   Object.assign(this,{dir,readBooks,renderPdf,inline,detect,debounceMs,maxWaitMs,wait});
   this.file=path.join(dir,STATE);
   try{this.state=JSON.parse(fs.readFileSync(this.file,'utf8'));}catch{this.state={};}
-  this.state={enabled:false,root:'',classes:{},lastSuccess:null,error:'',warnings:[],...this.state};
+  this.state={enabled:false,pdf:false,root:'',classes:{},lastSuccess:null,error:'',warnings:[],...this.state};
   this.busy=false;this.again=false;this.timer=null;this.firstDirty=0;
  }
  persist(){fs.writeFileSync(this.file+'.tmp',JSON.stringify(this.state));fs.renameSync(this.file+'.tmp',this.file);}
  carpeta(){return this.state.root||this.detect();}
  status(){
   const root=this.carpeta();
-  return {enabled:this.state.enabled,root,detected:this.detect(),custom:!!this.state.root,destino:root?path.join(root,CARPETA):'',busy:this.busy,
+  return {enabled:this.state.enabled,pdf:!!this.state.pdf,root,detected:this.detect(),custom:!!this.state.root,destino:root?path.join(root,CARPETA):'',busy:this.busy,
    pending:this.state.enabled?this.pendientes().length:0,lastSuccess:this.state.lastSuccess,error:this.state.error,warnings:this.state.warnings||[]};
  }
- configure({enabled,root}={}){
+ configure({enabled,root,pdf}={}){
   if(root!==undefined){
    const r=String(root||'').trim();
    if(r&&!(fs.existsSync(r)&&fs.statSync(r).isDirectory()))throw Error('Esa carpeta no existe.');
    this.state.root=r;
   }
   if(enabled!==undefined)this.state.enabled=!!enabled;
+  if(pdf!==undefined)this.state.pdf=!!pdf;
   if(this.state.enabled&&!this.carpeta())throw Error('No encontré la carpeta de Nextcloud. Elegila a mano.');
   this.state.error='';this.persist();
   if(this.state.enabled)this.schedule(0);
@@ -138,7 +139,7 @@ class NubeExport{
   this.timer=setTimeout(()=>{this.timer=null;this.run().catch(()=>{});},espera);this.timer.unref?.();
  }
  huella(libro,c){
-  return crypto.createHash('sha256').update(JSON.stringify({materia:libro.name,title:c.title,number:c.number,date:c.date,html:c.html,images:c.images,files:c.files})).digest('hex');
+  return crypto.createHash('sha256').update(JSON.stringify({formato:FORMATO,pdf:!!this.state.pdf,materia:libro.name,title:c.title,number:c.number,date:c.date,html:c.html,images:c.images,files:c.files})).digest('hex');
  }
  pendientes(){
   const out=[];
@@ -166,27 +167,39 @@ class NubeExport{
   return this.status();
  }
  async copiarClase(root,libro,c,avisos){
-  const materia=path.join(CARPETA,seguro(libro.name,80)),base=nombreClase(c);
+  const base=nombreClase(c),clase=path.join(CARPETA,seguro(libro.name,80),base);
   const anterior=this.state.classes[c.id];
   const nuevos=[];
-  fs.mkdirSync(path.join(root,materia),{recursive:true});
+  fs.mkdirSync(path.join(root,clase),{recursive:true});
+  const usados=new Set([APUNTE,PDF]),unico=(nombre,ext)=>{
+   let n=2,final=seguro(nombre+ext,100);
+   while(usados.has(final.toLowerCase()))final=seguro(`${nombre} (${n++})${ext}`,100);
+   usados.add(final.toLowerCase());return final;
+  };
+  const copiar=(origen,nombre)=>{
+   const rel=path.join(clase,nombre),destino=path.join(root,rel);
+   if(!mismoArchivo(origen,destino))fs.copyFileSync(origen,destino);
+   nuevos.push(rel);return nombre;
+  };
+  // Capturas en el orden en que aparecen en la hoja, para que el asistente las lea junto al texto.
+  const capturas=[];
+  [...(c.images||[])].filter(im=>im?.file).sort((a,b)=>(a.y-b.y)||(a.x-b.x)).forEach(im=>{
+   const origen=path.join(this.dir,'captures',path.basename(String(im.file)));
+   if(!fs.existsSync(origen)){avisos.push(`Falta una captura de ${base}.`);return;}
+   capturas.push(copiar(origen,unico('Captura '+(capturas.length+1),path.extname(im.file).toLowerCase())));
+  });
   // Adjuntos: PDF y PowerPoint de la clase, para que el asistente también los lea.
-  const usados=new Set(),adjuntos=[];
+  const adjuntos=[];
   for(const f of c.files||[]){
    const origen=path.join(this.dir,'attachments',path.basename(String(f.id||'')));
    if(!f.id||!fs.existsSync(origen)){avisos.push(`Falta el adjunto «${f.name||f.id}» de ${base}.`);continue;}
-   let nombre=seguro(f.name||path.basename(origen),100),n=2;
-   while(usados.has(nombre.toLowerCase())){const ext=path.extname(f.name||'');nombre=seguro(path.basename(f.name||'Adjunto',ext)+` (${n++})`+ext,100);}
-   usados.add(nombre.toLowerCase());
-   const rel=path.join(materia,ADJUNTOS,base,nombre);
-   fs.mkdirSync(path.dirname(path.join(root,rel)),{recursive:true});
-   if(!mismoArchivo(origen,path.join(root,rel)))fs.copyFileSync(origen,path.join(root,rel));
-   nuevos.push(rel);adjuntos.push([ADJUNTOS,base,nombre].join('/'));
+   const ext=path.extname(f.name||origen);
+   adjuntos.push(copiar(origen,unico(path.basename(f.name||origen,ext)||'Adjunto',ext)));
   }
-  escribir(path.join(root,materia,base+'.md'),documentoClase(libro,c,adjuntos));nuevos.push(path.join(materia,base+'.md'));
-  if(this.renderPdf){
+  escribir(path.join(root,clase,APUNTE),documentoClase(libro,c,adjuntos,capturas));nuevos.push(path.join(clase,APUNTE));
+  if(this.state.pdf&&this.renderPdf){
    const pdf=await this.renderPdf({name:libro.name,classes:this.inline([c])});
-   escribir(path.join(root,materia,base+'.pdf'),pdf);nuevos.push(path.join(materia,base+'.pdf'));
+   escribir(path.join(root,clase,PDF),pdf);nuevos.push(path.join(clase,PDF));
   }
   // Si cambió el nombre (título, número, fecha o materia), quito solo los archivos que escribió Anotador antes.
   for(const viejo of anterior?.files||[]){

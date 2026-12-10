@@ -1,5 +1,5 @@
 // Prueba con Electron: node scripts/test-nube-ui.cjs [Anotador.exe]
-// Activa la copia en Mi nube desde Ajustes y comprueba .md, PDF real y adjuntos, sin tocar la nube real.
+// Activa la copia en Mi nube desde Ajustes y comprueba la carpeta de la clase (clase.md, adjuntos y PDF real opcional), sin tocar la nube real.
 const {_electron}=require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 (async()=>{
@@ -22,13 +22,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
   assert.match(await page.locator('#nube-folder-hint').textContent(),/Nextcloud/);
   assert.ok(!fs.existsSync(path.join(nube,'Facultad')),'apagado por defecto: no copia nada');
   await page.locator('#nube-enabled').check();
-  const materia=path.join(nube,'Facultad','Tecnología e Innovación'),base=path.join(materia,'2026-12-02 - Clase 1');
-  for(let i=0;i<100&&!fs.existsSync(base+'.pdf');i++)await page.waitForTimeout(200);
-  const md=fs.readFileSync(base+'.md','utf8');
+  const clase=path.join(nube,'Facultad','Tecnología e Innovación','2026-12-02 - Clase 1'),apunte=path.join(clase,'clase.md');
+  for(let i=0;i<100&&!fs.existsSync(apunte);i++)await page.waitForTimeout(200);
+  const md=fs.readFileSync(apunte,'utf8');
   assert.match(md,/materia: "Tecnología e Innovación"/);assert.match(md,/^### Innovación abierta$/m);assert.match(md,/Apunte de \*\*prueba\*\*\./);
-  assert.match(md,/- "Adjuntos\/2026-12-02 - Clase 1\/Teórico 1\.pdf"/);
-  assert.equal(fs.readFileSync(path.join(materia,'Adjuntos','2026-12-02 - Clase 1','Teórico 1.pdf'),'utf8'),'%PDF-1.4 material del profe');
-  const pdf=fs.readFileSync(base+'.pdf');assert.equal(pdf.subarray(0,5).toString(),'%PDF-');assert.ok(pdf.length>3000,'PDF real generado por la app');
+  assert.match(md,/- "Teórico 1\.pdf"/);
+  assert.equal(fs.readFileSync(path.join(clase,'Teórico 1.pdf'),'utf8'),'%PDF-1.4 material del profe');
+  assert.ok(!fs.existsSync(path.join(clase,'clase.pdf')),'sin PDF por defecto');
+  await page.locator('#nube-pdf').check();
+  for(let i=0;i<100&&!fs.existsSync(path.join(clase,'clase.pdf'));i++)await page.waitForTimeout(200);
+  const pdf=fs.readFileSync(path.join(clase,'clase.pdf'));assert.equal(pdf.subarray(0,5).toString(),'%PDF-');assert.ok(pdf.length>3000,'PDF real generado por la app');
   await page.waitForFunction(()=>document.querySelector('#nube-settings').textContent.includes('al día'));
   await page.screenshot({path:path.join(tmp,'nube-ajustes.png')});
   // Al editar la clase y copiar de nuevo, la copia refleja el cambio.
@@ -36,8 +39,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('nod
   await page.locator('.editor').fill('Apunte editado. Texto agregado al final.');
   await page.evaluate(()=>{capture();return saveChain;});
   await page.locator('#nube-settings').click();await page.locator('#nube-run').click();
-  for(let i=0;i<50&&!fs.readFileSync(base+'.md','utf8').includes('Texto agregado al final');i++)await page.waitForTimeout(200);
-  assert.match(fs.readFileSync(base+'.md','utf8'),/Texto agregado al final/);
+  for(let i=0;i<50&&!fs.readFileSync(apunte,'utf8').includes('Texto agregado al final');i++)await page.waitForTimeout(200);
+  assert.match(fs.readFileSync(apunte,'utf8'),/Texto agregado al final/);
   assert.deepEqual(errors,[]);
   console.log('PASS copia en Mi nube desde la app ('+path.join(tmp,'nube-ajustes.png')+')');
  }finally{await app.close();}
